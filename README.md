@@ -29,13 +29,13 @@ timezone conversion, regardless of the user's display culture.
   are recommended for editing and debugging the XAML app.
 
 ```powershell
-dotnet restore MediaFileOrganizer.sln
-dotnet build MediaFileOrganizer.sln --configuration Release --no-restore
+dotnet restore MediaFileOrganizer.slnx
+dotnet build MediaFileOrganizer.slnx --configuration Release --no-restore
 dotnet test tests\MediaFileOrganizer.Tests\MediaFileOrganizer.Tests.csproj --configuration Release --no-build
 dotnet run --project src\MediaFileOrganizer.App --configuration Release --no-build
 ```
 
-Alternatively, open `MediaFileOrganizer.sln` in Visual Studio and set
+Alternatively, open `MediaFileOrganizer.slnx` in Visual Studio and set
 `MediaFileOrganizer.App` as the startup project. This initial version is an
 unpackaged x64 app with a self-contained Windows App SDK runtime. The .NET runtime
 is not bundled. MSIX packaging and additional architectures are not implemented yet.

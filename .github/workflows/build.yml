@@ -16,9 +16,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Restore
-        run: dotnet restore MediaFileOrganizer.sln
+        run: dotnet restore MediaFileOrganizer.slnx
       - name: Build
-        run: dotnet build MediaFileOrganizer.sln --configuration Release --no-restore
+        run: dotnet build MediaFileOrganizer.slnx --configuration Release --no-restore
       - name: Test
         run: dotnet test tests\MediaFileOrganizer.Tests\MediaFileOrganizer.Tests.csproj --configuration Release --no-build --logger trx
       - name: Upload test results
