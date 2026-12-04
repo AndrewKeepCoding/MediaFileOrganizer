@@ -10,8 +10,8 @@ namespace MediaFileOrganizer.App;
 public sealed partial class MainWindow : Window
 {
     public FolderPreviewViewModel ViewModel { get; } = new();
-    public MediaInspectionViewModel Inspection { get; } = new(new ExifMediaMetadataReader(Log.Logger));
-    public OrganizationViewModel Organizer { get; } = new(new MediaOrganizer(new ExifMediaMetadataReader(Log.Logger), Log.Logger));
+    public MediaInspectionViewModel Inspection { get; } = new(new MediaMetadataReader(Log.Logger));
+    public OrganizationViewModel Organizer { get; } = new(new MediaOrganizer(new MediaMetadataReader(Log.Logger), Log.Logger));
 
     public MainWindow()
     {

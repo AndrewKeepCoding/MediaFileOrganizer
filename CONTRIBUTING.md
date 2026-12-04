@@ -21,6 +21,10 @@ on Windows.
 - `SyntheticExifFixture` generates metadata-only JPEG/TIFF containers directly in C#
   without codecs or external tools. Extend its explicit tag inputs and assert both
   the selected date and its offset/source. These containers do not test image decoding.
+- `SyntheticIsoFixture` generates HEIF EXIF item locations and MP4/MOV metadata
+  atoms, without playable image/video tracks. Include malformed bounds, date-source
+  precedence, and timezone-boundary cases when changing container parsing. Never
+  replace an invalid preferred timestamp with a lower-priority date.
 - Filesystem integration tests must use isolated temporary directories and clean up
   only files and directories they created.
 - Organization tests create Windows directory junctions with built-in `mklink /J`.

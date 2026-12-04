@@ -20,7 +20,7 @@ public partial class MediaInspectionViewModel(IMediaMetadataReader reader) : Obs
     private FolderLayoutOption? selectedLayout = FolderPreviewViewModel.Layouts[2];
 
     [ObservableProperty]
-    private string statusMessage = "Enter a JPEG or TIFF path to inspect its capture date. Files are opened read-only.";
+    private string statusMessage = "Enter a JPEG, TIFF, HEIC/HEIF, MP4, or MOV path to inspect its capture date. Files are opened read-only.";
 
     public string CaptureDateText
     {

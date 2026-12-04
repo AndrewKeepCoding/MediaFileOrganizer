@@ -4,7 +4,7 @@ A local-first WinUI 3 app for organizing photos and videos into capture-date fol
 
 ## Current status
 
-The app supports **JPEG/TIFF folder organization by verified copying**, plus
+The app supports **JPEG, TIFF, HEIC/HEIF, MP4, and MOV organization by verified copying**, plus
 single-file metadata inspection and sample folder previews.
 
 ### Organize a folder
@@ -17,12 +17,13 @@ single-file metadata inspection and sample folder previews.
 Changing either path or the layout invalidates the preview. A completed or cancelled
 copy operation requires a new preview before another run. Settings are disabled
 while scanning/copying. Cancellation preserves completed copies and original files;
-remaining ready items are reported as cancelled. Metadata parsing finishes its
-current file before observing cancellation, while hashing/copying observes it during I/O.
+remaining ready items are reported as cancelled. EXIF parsing finishes its current
+call before observing cancellation; container parsing checks between boxes and
+payload reads, while hashing/copying observes cancellation during I/O.
 
 ### Inspect one file
 
-Paste the full path to a `.jpg`, `.jpeg`, `.tif`, or `.tiff` file and
+Paste the full path to a `.jpg`, `.jpeg`, `.tif`, `.tiff`, `.heic`, `.heif`, `.mp4`, or `.mov` file and
 select **Inspect metadata** to see its recorded capture date, timezone status, and
 relative destination folder. Extensions are case-insensitive. Inspection runs off
 the UI thread; cancellation discards the result after the current parser call finishes.
@@ -30,8 +31,10 @@ Changing the path clears previous results and prevents stale results being displ
 
 The sample date/time controls remain available below the inspection section. Their
 time picker edits hours and minutes; inspected EXIF dates retain whole seconds.
-This version does not move/delete originals or edit embedded media metadata. HEIC,
-video, and other unsupported files are explicitly skipped in folder previews.
+This version does not move/delete originals or edit embedded media metadata.
+Other extensions (including AVI, MKV, and AVIF) are explicitly skipped. Files with
+malformed or unsupported metadata structures are reported as errors, not assigned
+a guessed date.
 
 | Layout | Example |
 | --- | --- |
@@ -76,6 +79,8 @@ timezone conversion, regardless of the user's display culture.
 
 ## Capture-date policy
 
+### Photos
+
 - Prefer EXIF `DateTimeOriginal` with its matching `OffsetTimeOriginal` tag.
 - Only when the original date tag is absent, use `DateTimeDigitized` and its own
   `OffsetTimeDigitized`. The UI explicitly warns that this may be a scanning date.
@@ -89,12 +94,50 @@ timezone conversion, regardless of the user's display culture.
 - Unavailable files, unsupported formats, missing dates, and malformed metadata
   have distinct outcomes and user-facing explanations.
 
-MetadataExtractor 2.9.3 (Apache-2.0) is used for JPEG/TIFF extraction. No external
-executable is required. Its stable QuickTime reader parses offset-bearing dates
-through `DateTime.Parse`, losing the recorded offset through local-time conversion;
-it also reads movie-header timestamps as 32-bit fields. Video support is therefore
-deliberately deferred until offset-preserving extraction and versioned headers can
-be verified. See the [upstream reader](https://github.com/drewnoakes/metadata-extractor-dotnet/blob/2.9.3/MetadataExtractor/Formats/QuickTime/QuickTimeMetadataReader.cs).
+HEIC/HEIF uses EXIF items associated with the **primary image** through `cdsc`
+references, not an arbitrary thumbnail's date. File-offset and `idat`-relative
+locations, multiple extents, 16/32-bit item identifiers, and little-/big-endian TIFF
+are supported. External data references, encrypted EXIF, item-relative extents,
+and legacy item-entry versions are not supported and produce explicit errors.
+
+### Videos
+
+- Prefer the UTF-8 `com.apple.quicktime.creationdate` key in movie-level `meta`
+  or `udta/meta`. Both ISO full-box and older QuickTime `meta` layouts are supported.
+- Preserve its wall-clock date and explicit `Z`, `+HH:MM`, or `+HHMM` offset
+  (including negative offsets). Offset-less values remain timezone-unknown.
+  ISO timestamps with seconds and up to seven fractional digits are supported;
+  folder layouts use whole seconds.
+- Invalid or conflicting same-priority creation-date values block the preview;
+  they are never replaced by a lower-priority timestamp.
+- When that key has no value, use the `mvhd` movie-header creation field, reading
+  version 0's 32-bit or version 1's 64-bit seconds since 1904-01-01. Zero means
+  unavailable. Interpret this fallback as UTC **without converting to computer
+  local time**, and explicitly warn in the preview that it may be an encoding date
+  and that some cameras store local time in this field incorrectly.
+- File, track, and modification timestamps are not fallback sources. Proprietary
+  camera dates, XMP, track-level keys, and legacy `\xA9day` dates are not read yet.
+
+The UTC fallback is a disclosed interpretation, not proof of the camera's timezone.
+See [Apple's creation-time definition](https://developer.apple.com/documentation/quicktime-file-format/movie_header_atom/creation_time)
+and [ExifTool's QuickTime timezone caveat](https://exiftool.org/TagNames/QuickTime.html).
+
+### Extraction implementation and limits
+
+MetadataExtractor 2.9.3 (Apache-2.0) decodes JPEG/TIFF EXIF and extracted HEIF EXIF
+payloads. No external executable or media codec is required. A focused ISO base
+media container reader handles HEIF item locations and video dates because the
+library's stable QuickTime reader converts offsets through the local timezone and
+does not correctly distinguish 32-/64-bit movie-header dates; its HEIF reader also
+skips some unsupported extents without reporting errors.
+
+The container reader validates box/extent bounds, skips media payloads by seeking,
+and rejects excessive metadata: at most 10,000 visited boxes, 4,096 entries per
+table/extent list, 16 MiB per payload or assembled EXIF item, and 32 MiB of payload
+reads per file. QuickTime date values are capped at 1 KiB. It reads metadata, not
+image/video frames, and does not validate codecs or the entire playback structure.
+Unusual containers outside this supported subset produce an explicit invalid/
+unsupported-metadata result; they are not evidence that the media itself is corrupt.
 
 ## Build and run
 
@@ -122,7 +165,7 @@ is not bundled. MSIX packaging and additional architectures are not implemented 
   with no UI or filesystem dependencies.
 - **Presentation**: CommunityToolkit.Mvvm view models, separated from WinUI so they
   can be unit tested without launching a desktop app.
-- **Infrastructure**: EXIF extraction, recursive preview plans, conflict detection,
+- **Infrastructure**: EXIF and bounded HEIF/QuickTime extraction, recursive preview plans, conflict detection,
   safe-copy execution, and structured outcomes.
 - **App**: WinUI 3 controls and Serilog logging.
 - **Tests**: xUnit tests using synthetic timestamps and generated EXIF containers. Tests cover all
@@ -137,9 +180,12 @@ is not bundled. MSIX packaging and additional architectures are not implemented 
 APP1 containers from explicit ASCII tag values. The default capture timestamp is
 `2024-02-29 23:59:58 +09:00`; tests specify expected outcomes for variations. These
 are metadata-only fixtures, not renderable photos or evidence of image-decoding
-support. Tests create them in isolated temporary directories and delete only their
-own directory after execution. Real camera compatibility and HEIC/video fixtures
-remain future work.
+support. `SyntheticIsoFixture` generates HEIF item tables/extents and QuickTime
+metadata/movie headers, including 32-/64-bit dates, without codecs or external tools.
+Tests verify offsets crossing day boundaries, priority/conflicts, malformed and
+oversized structures, and copying all supported formats. Fixtures contain no
+playable video tracks. Tests use isolated temporary directories and delete only
+their own data. Broad real-device compatibility testing remains future work.
 
 ## Logging and privacy
 
@@ -154,10 +200,9 @@ exception logger.
 
 ## Planned next increments
 
-1. HEIC and offset-preserving video extraction, with reproducible fixtures and
-   explicit missing-date/timezone policies.
-2. Explicit move mode with verified-copy/deletion safeguards, additional conflict
+1. Explicit move mode with verified-copy/deletion safeguards, additional conflict
    policies, result export, and recovery from interrupted operations.
+2. More metadata formats and real-device compatibility testing.
 3. Duplicate detection, undo, and release packaging.
 
 EXIF is appropriate for photos; video timestamps usually come from container metadata.

@@ -12,7 +12,7 @@ public sealed class ExifMediaMetadataReaderTests : IDisposable
     private readonly string directory = Path.Combine(Path.GetTempPath(), "MediaFileOrganizer.Tests", Guid.NewGuid().ToString("N"));
     private readonly RecordingSink sink = new();
     private readonly Logger logger;
-    private readonly ExifMediaMetadataReader reader;
+    private readonly MediaMetadataReader reader;
 
     public ExifMediaMetadataReaderTests()
     {
@@ -182,9 +182,9 @@ public sealed class ExifMediaMetadataReaderTests : IDisposable
     }
 
     [Theory]
-    [InlineData(".mp4")]
-    [InlineData(".mov")]
-    [InlineData(".heic")]
+    [InlineData(".avi")]
+    [InlineData(".mkv")]
+    [InlineData(".avif")]
     [InlineData(".txt")]
     public async Task UnsupportedFormatsAreExplicit(string extension)
     {

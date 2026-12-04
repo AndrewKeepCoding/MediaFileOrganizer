@@ -8,7 +8,7 @@ using Serilog;
 
 namespace MediaFileOrganizer.Infrastructure;
 
-public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataReader
+public sealed class MediaMetadataReader(ILogger logger) : IMediaMetadataReader
 {
     // EXIF 2.31 tags are not named in MetadataExtractor 2.9.3.
     private const int OffsetTimeOriginal = 0x9011;
@@ -19,7 +19,7 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
         return Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            MediaMetadataResult result = Read(path);
+            MediaMetadataResult result = Read(path, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
             if (result.Status == MetadataReadStatus.Success)
@@ -35,11 +35,11 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
         }, cancellationToken);
     }
 
-    private static MediaMetadataResult Read(string path)
+    private static MediaMetadataResult Read(string path, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            return Failure(MetadataReadStatus.FileUnavailable, "Enter the full path to a JPEG or TIFF file.");
+            return Failure(MetadataReadStatus.FileUnavailable, "Enter the full path to a supported photo or video file.");
         }
 
         string extension = Path.GetExtension(path);
@@ -47,9 +47,13 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
             || extension.Equals(".jpeg", StringComparison.OrdinalIgnoreCase);
         bool isTiff = extension.Equals(".tif", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".tiff", StringComparison.OrdinalIgnoreCase);
-        if (!isJpeg && !isTiff)
+        bool isHeif = extension.Equals(".heic", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".heif", StringComparison.OrdinalIgnoreCase);
+        bool isVideo = extension.Equals(".mp4", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".mov", StringComparison.OrdinalIgnoreCase);
+        if (!isJpeg && !isTiff && !isHeif && !isVideo)
         {
-            return Failure(MetadataReadStatus.UnsupportedFormat, "This version supports JPEG and TIFF files only. HEIC and video support are planned.");
+            return Failure(MetadataReadStatus.UnsupportedFormat, "Supported formats are JPEG, TIFF, HEIC/HEIF, MP4, and MOV.");
         }
 
         FileStream stream;
@@ -66,8 +70,14 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
         {
             try
             {
+                if (isVideo)
+                {
+                    return new QuickTimeCaptureReader(new IsoBoxReader(stream, cancellationToken)).Read();
+                }
+
                 IReadOnlyList<MetadataExtractor.Directory> directories = isJpeg
                     ? JpegMetadataReader.ReadMetadata(stream)
+                    : isHeif ? new HeifExifReader(new IsoBoxReader(stream, cancellationToken)).Read()
                     : TiffMetadataReader.ReadMetadata(stream);
                 if (directories.Any(directory => directory.HasError))
                 {
@@ -84,9 +94,9 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
                 return ReadCandidate(exif, ExifDirectoryBase.TagDateTimeDigitized, OffsetTimeDigitized, CaptureDateSource.ExifDigitized)
                     ?? Failure(MetadataReadStatus.MissingCaptureDate, "No EXIF original or digitized date was found. File timestamps and modification dates are not used.");
             }
-            catch (Exception exception) when (exception is ImageProcessingException or MetadataException or IOException or FormatException or OverflowException)
+            catch (Exception exception) when (exception is ImageProcessingException or MetadataException or IOException or InvalidDataException or FormatException or OverflowException or System.Text.DecoderFallbackException)
             {
-                return Failure(MetadataReadStatus.InvalidMetadata, "The file or its EXIF metadata could not be read. It may be corrupt or have an incorrect extension.");
+                return Failure(MetadataReadStatus.InvalidMetadata, "The file metadata could not be read safely. It may be malformed, contain conflicting or invalid dates, have an incorrect extension, or use an unsupported metadata layout. No fallback date was used.");
             }
         }
     }
@@ -137,7 +147,7 @@ public sealed class ExifMediaMetadataReader(ILogger logger) : IMediaMetadataRead
         return new(MetadataReadStatus.Success, timestamp, message);
     }
 
-    private static bool TryParseOffset(string? value, out TimeSpan offset)
+    internal static bool TryParseOffset(string? value, out TimeSpan offset)
     {
         offset = default;
         if (value is not { Length: 6 } || value[0] is not ('+' or '-') || value[3] != ':'

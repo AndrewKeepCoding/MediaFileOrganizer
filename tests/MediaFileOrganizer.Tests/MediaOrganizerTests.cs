@@ -23,7 +23,7 @@ public sealed class MediaOrganizerTests : IDisposable
     {
         Directory.CreateDirectory(Source);
         logger = new LoggerConfiguration().WriteTo.Sink(sink).CreateLogger();
-        organizer = new(new ExifMediaMetadataReader(logger), logger);
+        organizer = new(new MediaMetadataReader(logger), logger);
     }
 
     [Theory]
@@ -94,7 +94,7 @@ public sealed class MediaOrganizerTests : IDisposable
     {
         Write(Path.Combine(Source, "missing.tif"), SyntheticExifFixture.Tiff(original: null, offset: null));
         Write(Path.Combine(Source, "corrupt.jpg"), [1, 2, 3]);
-        Write(Path.Combine(Source, "video.mp4"), [1, 2, 3]);
+        Write(Path.Combine(Source, "video.avi"), [1, 2, 3]);
 
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
 
@@ -103,7 +103,7 @@ public sealed class MediaOrganizerTests : IDisposable
         Assert.Equal(PlanItemStatus.Error, plan.Items.Single(item => item.SourcePath.EndsWith("corrupt.jpg")).Status);
         Assert.Equal(PlanItemStatus.Skipped, plan.Items.Single(item => item.SourcePath.EndsWith("missing.tif")).Status);
         Assert.Contains("not used", plan.Items.Single(item => item.SourcePath.EndsWith("missing.tif")).Message);
-        Assert.Equal(PlanItemStatus.Skipped, plan.Items.Single(item => item.SourcePath.EndsWith("video.mp4")).Status);
+        Assert.Equal(PlanItemStatus.Skipped, plan.Items.Single(item => item.SourcePath.EndsWith("video.avi")).Status);
         Assert.All(plan.Items, item => Assert.Null(item.DestinationPath));
     }
 
