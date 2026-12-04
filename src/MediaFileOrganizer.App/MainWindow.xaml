@@ -6,12 +6,31 @@
     <ScrollViewer>
         <StackPanel Margin="32" Spacing="20" MaxWidth="800" HorizontalAlignment="Stretch">
             <TextBlock Text="Media File Organizer" Style="{StaticResource TitleTextBlockStyle}" />
+            <TextBlock Text="Inspect a photo" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBox
+                Header="Full path to a JPEG or TIFF file"
+                PlaceholderText="C:\Photos\photo.jpg"
+                Text="{x:Bind Inspection.FilePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Inspect metadata" Command="{x:Bind Inspection.InspectCommand}" />
+                <Button Content="Cancel inspection" Command="{x:Bind Inspection.InspectCancelCommand}" />
+                <ProgressRing IsActive="{x:Bind Inspection.InspectCommand.IsRunning, Mode=OneWay}" Width="24" Height="24" />
+            </StackPanel>
+            <TextBlock Text="{x:Bind Inspection.StatusMessage, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="{x:Bind Inspection.CaptureDateText, Mode=OneWay}" IsTextSelectionEnabled="True" />
+            <ComboBox
+                Header="Inspected file folder layout"
+                ItemsSource="{x:Bind presentation:FolderPreviewViewModel.Layouts}"
+                SelectedItem="{x:Bind Inspection.SelectedLayout, Mode=TwoWay}"
+                DisplayMemberPath="Label"
+                MinWidth="280" />
+            <TextBlock Text="{x:Bind Inspection.RelativeFolder, Mode=OneWay}" FontFamily="Consolas" FontSize="22" IsTextSelectionEnabled="True" />
             <InfoBar
                 IsOpen="True"
                 IsClosable="False"
                 Severity="Informational"
                 Title="Folder layout preview"
-                Message="Try a sample capture date and time. This version does not scan, copy, or move media files." />
+                Message="Try a sample capture date and time below, or inspect a photo above. This version does not scan folders, copy, or move media files." />
             <TextBlock Text="Choose how your photos and videos will be grouped." TextWrapping="Wrap" />
             <DatePicker
                 Header="Sample capture date"

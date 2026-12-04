@@ -18,6 +18,9 @@ on Windows.
 - Keep local experiments in the ignored `local-media` directory.
 - Prefer deterministic, synthetic test inputs. Future binary metadata fixtures must
   have a reproducible generator, documented tool dependencies, and expected metadata.
+- `SyntheticExifFixture` generates metadata-only JPEG/TIFF containers directly in C#
+  without codecs or external tools. Extend its explicit tag inputs and assert both
+  the selected date and its offset/source. These containers do not test image decoding.
 - Filesystem integration tests must use isolated temporary directories and clean up
   only files and directories they created.
 - Never weaken overwrite protection or remove source files before a successful copy

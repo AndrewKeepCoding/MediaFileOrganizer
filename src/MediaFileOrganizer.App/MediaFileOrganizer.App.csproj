@@ -15,6 +15,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.3231" />
     <PackageReference Include="Serilog" Version="4.4.1" />
     <PackageReference Include="Serilog.Sinks.File" Version="7.0.0" />
+    <ProjectReference Include="..\MediaFileOrganizer.Infrastructure\MediaFileOrganizer.Infrastructure.csproj" />
     <ProjectReference Include="..\MediaFileOrganizer.Presentation\MediaFileOrganizer.Presentation.csproj" />
   </ItemGroup>
 </Project>

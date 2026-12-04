@@ -12,6 +12,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <ProjectReference Include="..\..\src\MediaFileOrganizer.Presentation\MediaFileOrganizer.Presentation.csproj" />
+    <ProjectReference Include="..\..\src\MediaFileOrganizer.Infrastructure\MediaFileOrganizer.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
