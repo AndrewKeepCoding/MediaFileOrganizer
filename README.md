@@ -5,7 +5,7 @@ A local-first WinUI 3 app for organizing photos and videos into capture-date fol
 ## Current status
 
 The app supports **JPEG, TIFF, HEIC/HEIF, MP4, and MOV organization by verified copy or explicit move**, plus
-single-file metadata inspection and sample folder previews.
+single-file metadata inspection, JSON result export, and read-only review of saved transfers.
 
 ### Organize a folder
 
@@ -16,6 +16,8 @@ single-file metadata inspection and sample folder previews.
    Copy is the non-destructive default action. Alternatively, select **Move ready
    files...** and explicitly confirm **Move and remove originals**. The dialog
    defaults to **Keep originals**; dismissing it leaves the preview reusable.
+5. Use **Export results...** to save the current results as a JSON report. Export
+   before changing settings or creating another preview, which clears current results.
 
 Changing either path or the layout invalidates the preview. A completed or cancelled
 transfer requires a new preview before another run. Settings are disabled
@@ -70,16 +72,17 @@ timezone conversion, regardless of the user's display culture.
   A destination that appears after preview is reported as a failure, not overwritten.
 - Expected failures and cancellation clean up the operation's temporary file. If
   cleanup fails, the result explicitly requests manual removal. A process crash or
-  power loss can leave temporary files or empty date folders; startup recovery and
-  undo are not implemented. Copy retains originals; move has the additional
+  power loss can leave temporary files or empty date folders. Startup detects saved
+  unfinished journals for read-only review; automatic cleanup and undo are not
+  implemented. Copy retains originals; move has the additional
   safeguards and permanent-deletion semantics below.
 - File contents (including embedded EXIF) are preserved; filesystem creation times,
   access-control entries, alternate streams, and other filesystem metadata are not
   cloned. The app is not a backup tool or a defense against concurrent hostile
   filesystem changes. Do not rearrange source/destination trees during an operation.
 - Every unsupported file and scan error is visible in the preview. Ready files can
-  still be copied when other items are excluded. Results are kept in memory for the
-  current session; export and resumable operations are not implemented. Previewing
+  still be copied when other items are excluded. Results can be exported and saved
+  journals can be reviewed after restarting; automatic resumption is not implemented. Previewing
   hashes full supported files and stores one row per entry, so large libraries take
   time and memory.
 
@@ -116,8 +119,56 @@ timezone conversion, regardless of the user's display culture.
   reversed. Empty source directories are left intact.
 - This is copy-verify-delete, including on the same volume, not a transactional
   directory rename. Filesystem timestamps, permissions, and other filesystem
-  metadata are not cloned. Power-loss recovery, durable operation journals, and
-  undo are not implemented. Do not rearrange the trees during an operation.
+  metadata are not cloned. Journals help inspect interruptions but cannot make
+  writes across different filesystems transactional or guarantee recovery after
+  power loss. Undo is not implemented. Do not rearrange the trees during an operation.
+
+## Result export and interrupted transfers
+
+**Export results...** opens the Windows save dialog for a `.json` report. Version 1
+contains `Version`, `ExportedUtc`, and `Report` (per-file source/destination paths,
+named statuses, messages, counts, and any warning). JSON preserves Unicode and
+embedded newlines without spreadsheet formula interpretation. A selected existing
+report can be replaced after the save dialog's confirmation, but source/destination
+files in that report cannot be overwritten. Export writes and flushes a temporary
+file before publishing; failures retain the in-memory results for retry.
+
+The app automatically saves versioned, append-only `.jsonl` operation journals in
+`%LOCALAPPDATA%\MediaFileOrganizer\operations`:
+
+- The complete preview is flushed before transfers start. A checkpoint records each
+  temporary filename before copying, another is flushed before any source removal,
+  and actual per-file outcomes and operation completion are appended afterward.
+- Failure to create the journal prevents the operation. A later journal failure
+  stops further transfers. A failure before source deletion retains that source;
+  if a move already completed, its real outcome remains in memory with an explicit
+  journal warning and can still be exported.
+- Each journal is limited to 64 MiB. Reaching the limit stops further work safely
+  rather than continuing without a journal. Oversized, truncated, invalid, and
+  unsupported-version journals are reported, not silently ignored. Earlier valid
+  records in a damaged journal are retained for review.
+- On startup, an unfinished/unreadable-journal banner appears when needed. In
+  **Saved transfers and recovery**, choose a saved transfer and **Review saved
+  results**. Use **Refresh saved transfers** to pick up recent operations. Reviewing
+  invalidates any approved preview; it never executes stored paths or resumes work.
+- Results without a final recorded outcome are **NeedsReview**, even when a
+  destination exists. A crash can occur between deleting a source and recording
+  success. History is not a fresh verification of the filesystem, and an unfinished
+  journal may belong to another running app instance. Close other instances before
+  inspecting or changing affected files.
+- Inspect the listed source, destination, and possible `.mfo-*.tmp` path manually.
+  Check contents and backups before deciding what to keep. Generate a new preview
+  for any new operation; existing destinations still become conflicts. Recovery
+  never deletes temporary files or originals, resumes moves, or rolls back results.
+- Saved results can also be exported. Journals remain until manually archived or
+  removed with the app closed; there is no automatic retention policy yet. Libraries
+  with many saved operations can take longer to load. Transfers from older app
+  versions without journaling cannot be reconstructed.
+
+**Privacy:** journals contain full paths, preview capture dates, SHA-256 fingerprints,
+and outcomes. Exported reports contain paths and outcomes. Neither is encrypted by
+the app. They are separate from privacy-minimized Serilog logs; protect these files
+and review them before sharing. Keep a separate backup: a journal is not a backup.
 
 ## Capture-date policy
 
@@ -208,14 +259,15 @@ is not bundled. MSIX packaging and additional architectures are not implemented 
 - **Presentation**: CommunityToolkit.Mvvm view models, separated from WinUI so they
   can be unit tested without launching a desktop app.
 - **Infrastructure**: EXIF and bounded HEIF/QuickTime extraction, recursive preview plans, conflict detection,
-  safe-copy execution, and structured outcomes.
+  verified copy/move execution, local operation journals, JSON export, and structured outcomes.
 - **App**: WinUI 3 controls and Serilog logging.
 - **Tests**: xUnit tests using synthetic timestamps and generated EXIF containers. Tests cover all
   layouts, leap days, year boundaries, culture independence, timezone preservation,
   validation, binding notifications, real parser calls, file access failures,
   cancellation, stale results, conflict handling, changed-source rejection,
   junction exclusion, copy/move verification, confirmation gating, partial moves,
-  exclusive Windows source handles, named-stream protection, and logging privacy. No personal media or
+  exclusive Windows source handles, named-stream protection, journal failure checkpoints,
+  truncated-history review, report export, and logging privacy. No personal media or
   external packages/tools beyond the documented Windows/.NET setup are needed.
   Junction tests use Windows' built-in `mklink /J` within isolated test directories.
 
@@ -236,14 +288,16 @@ Serilog writes lifecycle events, operation counts, per-file outcome statuses, me
 and unhandled exception types under
 `%LOCALAPPDATA%\MediaFileOrganizer\logs`. Logs roll daily or at 5 MiB, retaining up
 to seven files. Media paths, capture-date values, GPS data, and exception messages
-are not logged. Expected read failures are logged at warning level and shown in the UI.
+are not included in Serilog logs. Operation journals and explicitly exported reports
+do contain private paths and outcomes as described above. Expected read failures are
+logged at warning level and shown in the UI.
 No telemetry or network features are implemented. Logger-internal diagnostics go
 to the diagnostic trace output. Failures are not marked as handled by the global
 exception logger.
 
 ## Planned next increments
 
-1. Additional conflict policies, result export, and recovery from interrupted operations.
+1. Additional conflict policies and journal retention/management.
 2. More metadata formats and real-device compatibility testing.
 3. Duplicate detection, undo, and release packaging.
 

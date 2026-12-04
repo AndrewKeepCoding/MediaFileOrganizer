@@ -4,10 +4,12 @@ using MediaFileOrganizer.Core;
 
 namespace MediaFileOrganizer.Presentation;
 
-public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, Task<bool>>? confirmMove = null) : ObservableObject
+public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, Task<bool>>? confirmMove = null,
+    ITransferJournalStore? journalStore = null, Func<TransferReport, Task<bool>>? exportReport = null) : ObservableObject
 {
     private int revision;
     private OrganizationPlan? plan;
+    private TransferReport? currentReport;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
@@ -23,7 +25,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(PreviewCommand), nameof(CopyCommand), nameof(MoveCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCommand), nameof(CopyCommand), nameof(MoveCommand), nameof(ExportResultsCommand), nameof(RefreshHistoryCommand), nameof(ReviewHistoryCommand))]
     private bool isBusy;
 
     [ObservableProperty]
@@ -33,9 +35,21 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     private IReadOnlyList<TransferItemResult> results = Array.Empty<TransferItemResult>();
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasUnfinishedTransfers))]
+    private IReadOnlyList<SavedTransfer> savedTransfers = Array.Empty<SavedTransfer>();
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(ReviewHistoryCommand))]
+    private SavedTransfer? selectedTransfer;
+
+    [ObservableProperty]
+    private string historyMessage = "Local journals contain file paths and hashes. Recovery is read-only; it never resumes transfers or removes files.";
+
+    [ObservableProperty]
     private string statusMessage = "Choose source and destination folders, then preview. Copy keeps originals. Moving requires explicit confirmation.";
 
     public bool IsIdle => !IsBusy;
+    public bool HasUnfinishedTransfers => SavedTransfers.Any(item => !item.Completed);
 
     partial void OnSourceFolderChanged(string value) => Invalidate();
     partial void OnDestinationFolderChanged(string value) => Invalidate();
@@ -47,6 +61,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
         plan = null;
         PreviewItems = Array.Empty<OrganizationPlanItem>();
         Results = Array.Empty<TransferItemResult>();
+        SetReport(null);
         StatusMessage = "Settings changed. Generate a new preview before copying or moving.";
         CopyCommand.NotifyCanExecuteChanged();
         MoveCommand.NotifyCanExecuteChanged();
@@ -57,6 +72,59 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
 
     private bool CanCopy() => IsIdle && plan is { ReadyCount: > 0 };
     private bool CanMove() => CanCopy() && confirmMove is not null;
+    private bool CanExportResults() => IsIdle && currentReport is not null && exportReport is not null;
+    private bool CanRefreshHistory() => IsIdle && journalStore is not null;
+    private bool CanReviewHistory() => IsIdle && SelectedTransfer is not null;
+
+    private void SetReport(TransferReport? report)
+    {
+        currentReport = report;
+        ExportResultsCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanExportResults))]
+    private async Task ExportResultsAsync()
+    {
+        TransferReport report = currentReport!;
+        revision++;
+        IsBusy = true;
+        try
+        {
+            bool saved = await exportReport!(report);
+            StatusMessage = saved ? "Report exported. It contains private paths and recorded outcomes; review it before sharing."
+                : "Report export cancelled. Results remain available.";
+        }
+        catch (OrganizationException exception) { StatusMessage = exception.Message; }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanRefreshHistory), IncludeCancelCommand = true)]
+    private async Task RefreshHistoryAsync(CancellationToken cancellationToken)
+    {
+        revision++;
+        IsBusy = true;
+        try
+        {
+            IReadOnlyList<SavedTransfer> history = await journalStore!.ReadAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            SavedTransfers = history;
+            SelectedTransfer = SavedTransfers.FirstOrDefault();
+            HistoryMessage = $"{SavedTransfers.Count} saved transfers; {SavedTransfers.Count(item => !item.Completed)} unfinished or unreadable. Select one and review its recorded results. No media files are changed or rechecked.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { HistoryMessage = "History refresh cancelled. Previously loaded history is unchanged."; }
+        catch (OrganizationException exception) { HistoryMessage = exception.Message; }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanReviewHistory))]
+    private void ReviewHistory()
+    {
+        TransferReport report = SelectedTransfer!.Report;
+        Invalidate();
+        Results = report.Items;
+        SetReport(report);
+        StatusMessage = $"Saved results: {report.Items.Count} items, {report.NeedsReviewCount} uncertain outcomes. {report.Warning}";
+    }
 
     [RelayCommand(CanExecute = nameof(CanPreview), IncludeCancelCommand = true)]
     private async Task PreviewAsync(CancellationToken cancellationToken)
@@ -66,6 +134,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
         plan = null;
         PreviewItems = Array.Empty<OrganizationPlanItem>();
         Results = Array.Empty<TransferItemResult>();
+        SetReport(null);
         IsBusy = true;
         StatusMessage = "Scanning and hashing files. No destination files will be created during preview.";
         try
@@ -126,11 +195,13 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
                 : await organizer.CopyAsync(approvedPlan, CreateProgress(operationRevision), cancellationToken);
             if (operationRevision != revision) return;
             Results = report.Items;
+            SetReport(report);
             StatusMessage = move
                 ? $"Results: {report.MovedCount} moved, {report.SourceRetainedCount} copied with source retained, {report.FailedCount} failed, {report.CancelledCount} cancelled, {report.SkippedCount} skipped. "
                     + "Moved originals were removed. Review retained-source results before retrying; generate a new preview."
                 : $"Results: {report.CopiedCount} copied, {report.FailedCount} failed, {report.CancelledCount} cancelled, {report.SkippedCount} skipped. "
                     + "Originals retained. Generate a new preview before another operation.";
+            if (report.Warning is not null) StatusMessage += " " + report.Warning;
         }
         catch (OrganizationException exception)
         {

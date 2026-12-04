@@ -4,7 +4,7 @@ using Serilog;
 
 namespace MediaFileOrganizer.Infrastructure;
 
-public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger logger) : IMediaOrganizer
+public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger logger, ITransferJournalStore? journalStore = null) : IMediaOrganizer
 {
     public Task<OrganizationPlan> PreviewAsync(OrganizationOptions options, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
         Task.Run(async () =>
@@ -125,34 +125,64 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
     private Task<TransferReport> TransferAsync(OrganizationPlan plan, bool move, IProgress<OrganizationProgress>? progress, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
+            using ITransferJournal? journal = journalStore?.Begin(plan, move);
+            string? journalWarning = null;
             List<TransferItemResult> results = [];
             foreach (OrganizationPlanItem item in plan.Items)
             {
+                TransferItemResult result;
                 if (item.Status != PlanItemStatus.Ready)
                 {
-                    results.Add(new(item.SourcePath, item.DestinationPath, TransferItemStatus.Skipped, item.Message));
-                    continue;
+                    result = new(item.SourcePath, item.DestinationPath, TransferItemStatus.Skipped, item.Message);
                 }
-
-                if (cancellationToken.IsCancellationRequested)
+                else if (journalWarning is not null)
                 {
-                    results.Add(new(item.SourcePath, item.DestinationPath, TransferItemStatus.Cancelled, "Not transferred because the operation was cancelled. Source retained."));
-                    continue;
+                    result = new(item.SourcePath, item.DestinationPath, TransferItemStatus.Failed, "Not transferred because the operation journal failed. Source retained.");
+                }
+                else if (cancellationToken.IsCancellationRequested)
+                {
+                    result = new(item.SourcePath, item.DestinationPath, TransferItemStatus.Cancelled, "Not transferred because the operation was cancelled. Source retained.");
+                }
+                else
+                {
+                    result = await TransferOneAsync(plan.Options, item, move, progress, results.Count, plan.Items.Count, WriteJournal, cancellationToken);
                 }
 
-                TransferItemResult result = await TransferOneAsync(plan.Options, item, move, progress, results.Count, plan.Items.Count, cancellationToken);
+                TryRecord(new(JournalStage.ItemCompleted, results.Count, Result: result));
                 results.Add(result);
                 progress?.Report(new(results.Count, plan.Items.Count, move ? "Moving verified files..." : "Copying and verifying files...", TransferStage.ItemCompleted));
             }
 
-            TransferReport report = new(results.AsReadOnly());
+            TryRecord(new(JournalStage.OperationCompleted));
+            TransferReport report = new(results.AsReadOnly(), journalWarning);
             logger.Information("Transfer completed: {CopiedCount} copied, {MovedCount} moved, {SourceRetainedCount} copied with source retained, {FailedCount} failed, {CancelledCount} cancelled, {SkippedCount} skipped",
                 report.CopiedCount, report.MovedCount, report.SourceRetainedCount, report.FailedCount, report.CancelledCount, report.SkippedCount);
             return report;
+
+            void WriteJournal(TransferJournalUpdate update)
+            {
+                try { journal?.Append(update); }
+                catch (OrganizationException exception)
+                {
+                    journalWarning = exception.Message;
+                    throw;
+                }
+            }
+
+            void TryRecord(TransferJournalUpdate update)
+            {
+                if (journalWarning is not null) return;
+                try { WriteJournal(update); }
+                catch (OrganizationException)
+                {
+                    // Keep actual in-memory outcomes, but stop further transfers if their journal cannot be saved.
+                    logger.Error("Transfer stopped after journal failure; completed file outcomes remain available in memory");
+                }
+            }
         });
 
     private async Task<TransferItemResult> TransferOneAsync(OrganizationOptions options, OrganizationPlanItem item, bool move,
-        IProgress<OrganizationProgress>? progress, int processed, int total, CancellationToken cancellationToken)
+        IProgress<OrganizationProgress>? progress, int processed, int total, Action<TransferJournalUpdate> writeJournal, CancellationToken cancellationToken)
     {
         string? temporaryPath = null;
         bool ownsTemporaryFile = false;
@@ -199,9 +229,10 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
 
             source.Position = 0;
             string folder = Path.GetDirectoryName(destinationPath)!;
+            temporaryPath = Path.Combine(folder, $".mfo-{Guid.NewGuid():N}.tmp");
+            writeJournal(new(JournalStage.CopyStarting, processed, temporaryPath));
             Directory.CreateDirectory(folder);
             OrganizationPaths.EnsureNoLinks(folder);
-            temporaryPath = Path.Combine(folder, $".mfo-{Guid.NewGuid():N}.tmp");
             using (FileStream target = new(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous))
             {
                 ownsTemporaryFile = true;
@@ -233,6 +264,7 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
                     throw new OrganizationException("The published destination failed verification. Source removal was refused.");
                 }
 
+                writeJournal(new(JournalStage.SourceRemovalPending, processed));
                 cancellationToken.ThrowIfCancellationRequested();
                 WindowsMoveSource.DeleteOnClose(source.SafeFileHandle);
                 source.Dispose();

@@ -36,6 +36,14 @@ on Windows.
   private temporary folders. Cover cancellation before/after destination publication,
   changed destinations, source-deletion failures, and user confirmation. Source
   deletion must remain tied to the same exclusively held handle that was verified.
+- Journal tests must cover write failures before copying, before source deletion,
+  and after completed moves. Unknown crash outcomes must remain `NeedsReview`;
+  never infer successful deletion from a missing source. Recovery must not alter
+  media or execute stored paths. Keep journal schemas versioned and surface corrupt
+  or unsupported data explicitly. Journals/reports contain private paths and must
+  not be committed; Serilog messages must still exclude those paths.
+- Test JSON export with all outcome types, escaping, cancellation of the picker,
+  failed publication, and protection against overwriting media from the report.
 
 ## Scope
 

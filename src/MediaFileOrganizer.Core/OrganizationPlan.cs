@@ -39,12 +39,13 @@ public enum TransferItemStatus
     CopiedSourceRetained,
     Skipped,
     Failed,
-    Cancelled
+    Cancelled,
+    NeedsReview
 }
 
 public sealed record TransferItemResult(string SourcePath, string? DestinationPath, TransferItemStatus Status, string Message);
 
-public sealed record TransferReport(IReadOnlyList<TransferItemResult> Items)
+public sealed record TransferReport(IReadOnlyList<TransferItemResult> Items, string? Warning = null)
 {
     public int CopiedCount => Items.Count(item => item.Status == TransferItemStatus.Copied);
     public int MovedCount => Items.Count(item => item.Status == TransferItemStatus.Moved);
@@ -52,4 +53,5 @@ public sealed record TransferReport(IReadOnlyList<TransferItemResult> Items)
     public int FailedCount => Items.Count(item => item.Status == TransferItemStatus.Failed);
     public int CancelledCount => Items.Count(item => item.Status == TransferItemStatus.Cancelled);
     public int SkippedCount => Items.Count(item => item.Status == TransferItemStatus.Skipped);
+    public int NeedsReviewCount => Items.Count(item => item.Status == TransferItemStatus.NeedsReview);
 }

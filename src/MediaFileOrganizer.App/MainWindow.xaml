@@ -6,6 +6,9 @@
     <ScrollViewer>
         <StackPanel Margin="32" Spacing="20" MaxWidth="800" HorizontalAlignment="Stretch">
             <TextBlock Text="Media File Organizer" Style="{StaticResource TitleTextBlockStyle}" />
+            <InfoBar IsOpen="{x:Bind Organizer.HasUnfinishedTransfers, Mode=OneWay}" IsClosable="False" Severity="Warning"
+                     Title="Saved transfers need review"
+                     Message="Unfinished or unreadable journals were found. Use Saved transfers and recovery below to review recorded outcomes. Another app instance may still be working; recovery never resumes or deletes files." />
             <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
                      Title="Organize photos and videos into capture-date folders"
                      Message="JPEG, TIFF, HEIC/HEIF, MP4, and MOV. Copy retains originals. Move requires confirmation and removes only verified sources. Existing files are never overwritten. Review date-source warnings, especially video UTC fallbacks." />
@@ -46,6 +49,7 @@
                 </ListView.ItemTemplate>
             </ListView>
             <TextBlock Text="Transfer results" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <Button Content="Export results..." Command="{x:Bind Organizer.ExportResultsCommand}" />
             <ListView ItemsSource="{x:Bind Organizer.Results, Mode=OneWay}" Height="200" SelectionMode="None" AutomationProperties.Name="Transfer results">
                 <ListView.ItemTemplate>
                     <DataTemplate>
@@ -58,6 +62,17 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
+            <TextBlock Text="Saved transfers and recovery" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <TextBlock Text="Journals are saved locally and contain private paths and hashes. Recovery never resumes transfers or deletes files. Close other app instances before inspecting unfinished transfers." TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Refresh saved transfers" Command="{x:Bind Organizer.RefreshHistoryCommand}" />
+                <Button Content="Cancel history refresh" Command="{x:Bind Organizer.RefreshHistoryCancelCommand}" />
+                <Button Content="Review saved results" Command="{x:Bind Organizer.ReviewHistoryCommand}" />
+            </StackPanel>
+            <TextBlock Text="{x:Bind Organizer.HistoryMessage, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <ComboBox Header="Saved transfers" ItemsSource="{x:Bind Organizer.SavedTransfers, Mode=OneWay}"
+                      SelectedItem="{x:Bind Organizer.SelectedTransfer, Mode=TwoWay}"
+                      DisplayMemberPath="DisplayName" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" HorizontalAlignment="Stretch" />
             <TextBlock Text="Inspect a media file" Style="{StaticResource SubtitleTextBlockStyle}" />
             <TextBox
                 Header="Full path to a photo or video file"

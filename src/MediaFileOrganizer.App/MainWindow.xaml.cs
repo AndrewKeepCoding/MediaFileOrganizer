@@ -17,10 +17,37 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Organizer = new(new MediaOrganizer(new MediaMetadataReader(Log.Logger), Log.Logger), ConfirmMoveAsync);
+        TransferJournalStore journals = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaFileOrganizer", "operations"), Log.Logger);
+        Organizer = new(new MediaOrganizer(new MediaMetadataReader(Log.Logger), Log.Logger, journals), ConfirmMoveAsync, journals, ExportReportAsync);
         InitializeComponent();
+        ((FrameworkElement)Content).Loaded += LoadHistory;
         Title = "Media File Organizer";
         AppWindow.Resize(new SizeInt32(960, 800));
+    }
+
+    private async void LoadHistory(object sender, RoutedEventArgs args)
+    {
+        ((FrameworkElement)Content).Loaded -= LoadHistory;
+        if (Organizer.RefreshHistoryCommand.CanExecute(null)) await Organizer.RefreshHistoryCommand.ExecuteAsync(null);
+    }
+
+    private async Task<bool> ExportReportAsync(TransferReport report)
+    {
+        try
+        {
+            FileSavePicker picker = new() { SuggestedFileName = "media-transfer-report" };
+            picker.FileTypeChoices.Add("JSON report", new[] { ".json" });
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(this));
+            Windows.Storage.StorageFile? file = await picker.PickSaveFileAsync();
+            if (file is null) return false;
+            await new TransferReportExporter(Log.Logger).ExportAsync(file.Path, report);
+            return true;
+        }
+        catch (Exception exception) when (exception is System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            Log.Warning("Report save picker failed: {ExceptionType}", exception.GetType().Name);
+            throw new OrganizationException("The report save dialog could not open this location. Results remain available; try another folder.");
+        }
     }
 
     private async void BrowseSource_Click(object sender, RoutedEventArgs args) => await BrowseFolderAsync(source: true);
