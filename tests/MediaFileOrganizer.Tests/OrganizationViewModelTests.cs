@@ -49,6 +49,7 @@ public class OrganizationViewModelTests
     [InlineData("source")]
     [InlineData("destination")]
     [InlineData("layout")]
+    [InlineData("policy")]
     public async Task SettingsChangesInvalidateAnApprovedPreview(string setting)
     {
         OrganizationViewModel viewModel = Create(new StubOrganizer());
@@ -60,6 +61,7 @@ public class OrganizationViewModelTests
             case "source": viewModel.SourceFolder = @"C:\other-source"; break;
             case "destination": viewModel.DestinationFolder = @"C:\other-target"; break;
             case "layout": viewModel.SelectedLayout = FolderPreviewViewModel.Layouts[0]; break;
+            case "policy": viewModel.SelectedConflictPolicy = OrganizationViewModel.ConflictPolicies[1]; break;
         }
 
         Assert.False(viewModel.CopyCommand.CanExecute(null));
@@ -156,6 +158,39 @@ public class OrganizationViewModelTests
         Assert.Equal(2, viewModel.Results.Count);
         Assert.Contains("1 copied", viewModel.StatusMessage);
         Assert.Contains("1 cancelled", viewModel.StatusMessage);
+        Assert.False(viewModel.CopyCommand.CanExecute(null));
+        Assert.True(viewModel.IsIdle);
+    }
+
+    [Fact]
+    public async Task ConflictPolicyDefaultsToSkipAndMustBeValidBeforePreview()
+    {
+        StubOrganizer service = new();
+        OrganizationViewModel viewModel = Create(service);
+        Assert.Equal(ConflictPolicy.Skip, viewModel.SelectedConflictPolicy!.Policy);
+        viewModel.SelectedConflictPolicy = null;
+        Assert.False(viewModel.PreviewCommand.CanExecute(null));
+        viewModel.SelectedConflictPolicy = new((ConflictPolicy)999, "Invalid");
+        Assert.False(viewModel.PreviewCommand.CanExecute(null));
+
+        viewModel.SelectedConflictPolicy = OrganizationViewModel.ConflictPolicies[1];
+        await viewModel.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Equal(ConflictPolicy.KeepBoth, service.LastOptions!.ConflictPolicy);
+        Assert.Contains("0 numbered filenames", viewModel.StatusMessage);
+    }
+
+    [Fact]
+    public async Task ChangingPolicyDuringPreviewDiscardsTheStalePlan()
+    {
+        TaskCompletionSource<OrganizationPlan> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        OrganizationViewModel viewModel = Create(new StubOrganizer { PendingPreview = pending.Task });
+        Task preview = viewModel.PreviewCommand.ExecuteAsync(null);
+        viewModel.SelectedConflictPolicy = OrganizationViewModel.ConflictPolicies[1];
+        pending.SetResult(Plan);
+        await preview;
+
+        Assert.Empty(viewModel.PreviewItems);
         Assert.False(viewModel.CopyCommand.CanExecute(null));
         Assert.True(viewModel.IsIdle);
     }

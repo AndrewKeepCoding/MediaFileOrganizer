@@ -65,13 +65,12 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
                                 continue;
                             }
 
-                            string destination = Path.Combine(normalized.DestinationFolder,
-                                FolderLayoutFormatter.Format(metadata.Timestamp.RecordedDateTime, normalized.Layout), Path.GetFileName(path));
+                            string destination = OrganizationPaths.Destination(normalized, path, metadata.Timestamp);
                             OrganizationPaths.EnsureNoLinks(destination);
-                            bool exists = File.Exists(destination) || Directory.Exists(destination);
+                            bool conflict = normalized.ConflictPolicy == ConflictPolicy.Skip && (File.Exists(destination) || Directory.Exists(destination));
                             string hash = Convert.ToHexString(await SHA256.HashDataAsync(source, cancellationToken));
-                            items.Add(new(path, destination, exists ? PlanItemStatus.Conflict : PlanItemStatus.Ready,
-                                exists ? "Destination already exists; it will not be overwritten." : metadata.Message, metadata.Timestamp, hash));
+                            items.Add(new(path, destination, conflict ? PlanItemStatus.Conflict : PlanItemStatus.Ready,
+                                conflict ? "Destination already exists; it will not be overwritten." : metadata.Message, metadata.Timestamp, hash));
                             progress?.Report(new(items.Count, null, "Reading metadata and verifying source content..."));
                         }
                         catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception) || exception is OrganizationException)
@@ -81,16 +80,7 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
                     }
                 }
 
-                HashSet<string> duplicates = items.Where(item => item.DestinationPath is not null)
-                    .GroupBy(item => item.DestinationPath!, StringComparer.OrdinalIgnoreCase)
-                    .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                for (int index = 0; index < items.Count; index++)
-                {
-                    if (items[index].DestinationPath is { } path && duplicates.Contains(path))
-                    {
-                        items[index] = items[index] with { Status = PlanItemStatus.Conflict, Message = "Multiple source files map to this destination; all are excluded from copying." };
-                    }
-                }
+                OrganizationConflicts.Resolve(normalized, items, logger, cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
                 OrganizationPlan plan = new(normalized, items.AsReadOnly());
@@ -204,8 +194,7 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
                 throw new OrganizationException("The preview is invalid. Generate a new preview before copying.");
             }
 
-            string expectedDestination = Path.Combine(normalized.DestinationFolder,
-                FolderLayoutFormatter.Format(item.Timestamp.RecordedDateTime, normalized.Layout), Path.GetFileName(sourcePath));
+            string expectedDestination = OrganizationPaths.Destination(normalized, sourcePath, item.Timestamp, item.NameSuffix);
             string destinationPath = OrganizationPaths.Normalize(item.DestinationPath);
             if (!destinationPath.Equals(expectedDestination, StringComparison.OrdinalIgnoreCase))
             {

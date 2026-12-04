@@ -1,6 +1,13 @@
 namespace MediaFileOrganizer.Core;
 
-public sealed record OrganizationOptions(string SourceFolder, string DestinationFolder, FolderLayout Layout);
+public enum ConflictPolicy
+{
+    Skip,
+    KeepBoth
+}
+
+public sealed record OrganizationOptions(string SourceFolder, string DestinationFolder, FolderLayout Layout,
+    ConflictPolicy ConflictPolicy = ConflictPolicy.Skip);
 
 public enum PlanItemStatus
 {
@@ -16,11 +23,13 @@ public sealed record OrganizationPlanItem(
     PlanItemStatus Status,
     string Message,
     CaptureTimestamp? Timestamp = null,
-    string? Sha256 = null);
+    string? Sha256 = null,
+    int NameSuffix = 0);
 
 public sealed record OrganizationPlan(OrganizationOptions Options, IReadOnlyList<OrganizationPlanItem> Items)
 {
     public int ReadyCount => Items.Count(item => item.Status == PlanItemStatus.Ready);
+    public int RenamedCount => Items.Count(item => item.Status == PlanItemStatus.Ready && item.NameSuffix > 0);
 }
 
 public enum TransferStage

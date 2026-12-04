@@ -44,6 +44,10 @@ on Windows.
   not be committed; Serilog messages must still exclude those paths.
 - Test JSON export with all outcome types, escaping, cancellation of the picker,
   failed publication, and protection against overwriting media from the report.
+- Keep the default conflict policy non-destructive. Keep-both tests must cover
+  deterministic source ordering, natural-name reservation, case-insensitive
+  collisions, suffix limits, date warnings, and late publication races. Execution
+  must validate and use the previewed name, never silently allocate a new one.
 
 ## Scope
 

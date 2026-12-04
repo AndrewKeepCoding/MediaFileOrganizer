@@ -10,7 +10,9 @@ single-file metadata inspection, JSON result export, and read-only review of sav
 ### Organize a folder
 
 1. Select a source folder and a destination using **Browse**, or enter full paths.
-2. Choose a folder layout and select **Preview folders**. Scanning is recursive.
+2. Choose a folder layout and conflict policy, then select **Preview folders**.
+   **Skip conflicts (default)** preserves filenames; **Keep both (numbered filenames)**
+   can resolve filename collisions without overwriting. Scanning is recursive.
 3. Review each source, proposed destination, and status. The preview writes nothing.
 4. Select **Copy ready files** to copy only ready items. Review the per-file results.
    Copy is the non-destructive default action. Alternatively, select **Move ready
@@ -19,7 +21,7 @@ single-file metadata inspection, JSON result export, and read-only review of sav
 5. Use **Export results...** to save the current results as a JSON report. Export
    before changing settings or creating another preview, which clears current results.
 
-Changing either path or the layout invalidates the preview. A completed or cancelled
+Changing either path, the layout, or the conflict policy invalidates the preview. A completed or cancelled
 transfer requires a new preview before another run. Settings are disabled
 while scanning, confirming, or transferring. Cancellation keeps completed transfers;
 it does not undo completed moves. Remaining ready items are reported as cancelled.
@@ -56,10 +58,10 @@ timezone conversion, regardless of the user's display culture.
 
 ## Transfer safety and limitations
 
-- Original filenames are preserved. Existing destination files/directories are
-  conflicts and are never overwritten. If multiple sources map to the same
-  case-insensitive destination, **all** are marked as conflicts rather than choosing
-  an arbitrary winner. Rename conflicts manually and preview again.
+- Existing destination files/directories are never overwritten. With the default
+  **Skip conflicts** policy, original filenames are preserved and all sources mapping
+  to the same case-insensitive destination are excluded rather than choosing an
+  arbitrary winner. Rename conflicts manually, or opt into **Keep both** and preview again.
 - A destination inside the source is excluded from recursive scanning. A destination
   equal to or containing the source is rejected. Links, junctions, and other reparse
   points are not traversed; roots and file/destination ancestors are checked again
@@ -85,6 +87,36 @@ timezone conversion, regardless of the user's display culture.
   journals can be reviewed after restarting; automatic resumption is not implemented. Previewing
   hashes full supported files and stores one row per entry, so large libraries take
   time and memory.
+
+### Keep-both conflict policy
+
+- Uncontested names stay unchanged. A conflicting `photo.jpg` becomes
+  `photo (1).jpg`, `photo (2).jpg`, and so on, preserving extension case. An already
+  numbered source such as `photo (7).jpg` becomes `photo (7) (1).jpg` if needed;
+  existing filename text is never stripped or reinterpreted.
+- Allocation is deterministic for an unchanged library: full source paths are
+  ordered with ordinal case-insensitive comparison and an ordinal tie-breaker.
+  The first source can keep an available original name; subsequent collisions
+  receive numbered names. Original names of other incoming files are reserved
+  first, so numbering cannot take another source's natural filename. Existing
+  files, directories, and other assigned destinations are excluded.
+- Preview shows the exact paths and number of renamed destinations, without
+  writing files. Capture-date warnings are retained on renamed rows. Invalid
+  metadata, unsafe paths/reparse points, and other errors are not made eligible
+  by this policy. At most 1,000 suffixes are supported per original destination;
+  exhaustion is an explicit conflict. Filesystem name/path length failures are
+  reported rather than silently truncating filenames.
+- Copy and confirmed move use **only the approved previewed filename**. They do
+  not choose a new name if that destination becomes occupied after preview, even
+  if a different suffix is available. The transfer fails without overwriting or
+  deleting its source; generate a new preview. If an earlier conflicting name
+  becomes free, the approved numbered path still does not change.
+- Journals retain the chosen policy and suffix, and results/exports record the
+  actual destination. Older version-1 journals without these optional fields
+  remain readable as the default skip policy with unchanged filenames.
+- This is not content deduplication. Identical bytes may still receive different
+  names. Re-previewing and copying the same source library with **Keep both** can
+  create additional copies. Review the preview before every run.
 
 ### Move safeguards and partial outcomes
 
@@ -297,7 +329,7 @@ exception logger.
 
 ## Planned next increments
 
-1. Additional conflict policies and journal retention/management.
+1. Journal retention/management.
 2. More metadata formats and real-device compatibility testing.
 3. Duplicate detection, undo, and release packaging.
 

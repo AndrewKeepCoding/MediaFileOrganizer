@@ -1,14 +1,22 @@
+using System.Globalization;
 using MediaFileOrganizer.Core;
 
 namespace MediaFileOrganizer.Infrastructure;
 
 internal static class OrganizationPaths
 {
+    public const int MaximumNameSuffix = 1000;
+
     public static OrganizationOptions Validate(OrganizationOptions options)
     {
         if (!Enum.IsDefined(options.Layout))
         {
             throw new OrganizationException("Select a supported folder layout.");
+        }
+
+        if (!Enum.IsDefined(options.ConflictPolicy))
+        {
+            throw new OrganizationException("Select a supported conflict policy.");
         }
 
         string source = Normalize(options.SourceFolder);
@@ -30,7 +38,17 @@ internal static class OrganizationPaths
             throw new OrganizationException("The destination path is an existing file, not a folder.");
         }
 
-        return new(source, destination, options.Layout);
+        return new(source, destination, options.Layout, options.ConflictPolicy);
+    }
+
+    public static string Destination(OrganizationOptions options, string sourcePath, CaptureTimestamp timestamp, int nameSuffix = 0)
+    {
+        if (nameSuffix < 0 || nameSuffix > MaximumNameSuffix || (nameSuffix != 0 && options.ConflictPolicy != ConflictPolicy.KeepBoth))
+            throw new OrganizationException("The filename does not match the selected conflict policy. Generate a new preview.");
+
+        string name = nameSuffix == 0 ? Path.GetFileName(sourcePath)
+            : $"{Path.GetFileNameWithoutExtension(sourcePath)} ({nameSuffix.ToString(CultureInfo.InvariantCulture)}){Path.GetExtension(sourcePath)}";
+        return Path.Combine(options.DestinationFolder, FolderLayoutFormatter.Format(timestamp.RecordedDateTime, options.Layout), name);
     }
 
     public static bool IsWithin(string path, string root) =>

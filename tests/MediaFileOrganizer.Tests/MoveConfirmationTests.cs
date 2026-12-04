@@ -93,6 +93,25 @@ public class MoveConfirmationTests
     }
 
     [Fact]
+    public async Task ChangingConflictPolicyWhileConfirmingPreventsMove()
+    {
+        StubOrganizer service = new();
+        TaskCompletionSource<bool> confirmation = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        OrganizationViewModel viewModel = Create(service, _ => confirmation.Task);
+        await viewModel.PreviewCommand.ExecuteAsync(null);
+        Task move = viewModel.MoveCommand.ExecuteAsync(null);
+
+        viewModel.SelectedConflictPolicy = OrganizationViewModel.ConflictPolicies[1];
+        confirmation.SetResult(true);
+        await move;
+
+        Assert.Equal(0, service.MoveCalls);
+        Assert.False(viewModel.CopyCommand.CanExecute(null));
+        Assert.False(viewModel.MoveCommand.CanExecute(null));
+        Assert.True(viewModel.IsIdle);
+    }
+
+    [Fact]
     public async Task CopyDoesNotPromptForMoveOrDeleteSources()
     {
         StubOrganizer service = new();

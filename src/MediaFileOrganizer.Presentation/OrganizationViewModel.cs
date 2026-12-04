@@ -11,6 +11,12 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     private OrganizationPlan? plan;
     private TransferReport? currentReport;
 
+    public static IReadOnlyList<ConflictPolicyOption> ConflictPolicies { get; } = Array.AsReadOnly<ConflictPolicyOption>(
+    [
+        new(ConflictPolicy.Skip, "Skip conflicts (default)"),
+        new(ConflictPolicy.KeepBoth, "Keep both (numbered filenames)")
+    ]);
+
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
     private string sourceFolder = string.Empty;
@@ -22,6 +28,10 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
     private FolderLayoutOption? selectedLayout = FolderPreviewViewModel.Layouts[2];
+
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
+    private ConflictPolicyOption? selectedConflictPolicy = ConflictPolicies[0];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
@@ -54,6 +64,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     partial void OnSourceFolderChanged(string value) => Invalidate();
     partial void OnDestinationFolderChanged(string value) => Invalidate();
     partial void OnSelectedLayoutChanged(FolderLayoutOption? value) => Invalidate();
+    partial void OnSelectedConflictPolicyChanged(ConflictPolicyOption? value) => Invalidate();
 
     private void Invalidate()
     {
@@ -68,7 +79,8 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     }
 
     private bool CanPreview() => IsIdle && !string.IsNullOrWhiteSpace(SourceFolder)
-        && !string.IsNullOrWhiteSpace(DestinationFolder) && SelectedLayout is { } layout && Enum.IsDefined(layout.Layout);
+        && !string.IsNullOrWhiteSpace(DestinationFolder) && SelectedLayout is { } layout && Enum.IsDefined(layout.Layout)
+        && SelectedConflictPolicy is { } policy && Enum.IsDefined(policy.Policy);
 
     private bool CanCopy() => IsIdle && plan is { ReadyCount: > 0 };
     private bool CanMove() => CanCopy() && confirmMove is not null;
@@ -130,7 +142,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
     private async Task PreviewAsync(CancellationToken cancellationToken)
     {
         int operationRevision = ++revision;
-        OrganizationOptions options = new(SourceFolder, DestinationFolder, SelectedLayout!.Layout);
+        OrganizationOptions options = new(SourceFolder, DestinationFolder, SelectedLayout!.Layout, SelectedConflictPolicy!.Policy);
         plan = null;
         PreviewItems = Array.Empty<OrganizationPlanItem>();
         Results = Array.Empty<TransferItemResult>();
@@ -145,7 +157,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, 
             plan = result;
             PreviewItems = result.Items;
             StatusMessage = $"Preview: {result.ReadyCount} ready, {result.Items.Count(item => item.Status == PlanItemStatus.Conflict)} conflicts, "
-                + $"{result.Items.Count(item => item.Status == PlanItemStatus.Error)} errors, {result.Items.Count(item => item.Status == PlanItemStatus.Skipped)} skipped. "
+                + $"{result.Items.Count(item => item.Status == PlanItemStatus.Error)} errors, {result.Items.Count(item => item.Status == PlanItemStatus.Skipped)} skipped; {result.RenamedCount} numbered filenames. "
                 + "Review the list before selecting Copy ready files or Move ready files. Conflicts and excluded files will not be transferred.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

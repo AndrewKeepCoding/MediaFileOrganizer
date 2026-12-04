@@ -22,6 +22,12 @@
                           ItemsSource="{x:Bind presentation:FolderPreviewViewModel.Layouts}"
                           SelectedItem="{x:Bind Organizer.SelectedLayout, Mode=TwoWay}"
                           DisplayMemberPath="Label" MinWidth="280" />
+                <ComboBox Header="Conflict policy"
+                          IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}"
+                          ItemsSource="{x:Bind presentation:OrganizationViewModel.ConflictPolicies}"
+                          SelectedItem="{x:Bind Organizer.SelectedConflictPolicy, Mode=TwoWay}"
+                          DisplayMemberPath="Label" MinWidth="280" />
+                <TextBlock Text="Keep both changes destination filenames only. Review numbered paths in the preview. New conflicts require a fresh preview; existing files are never overwritten." TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="Preview folders" Command="{x:Bind Organizer.PreviewCommand}" />
@@ -126,7 +132,7 @@
                     IsTextSelectionEnabled="True"
                     TextWrapping="Wrap" />
                 <TextBlock
-                    Text="Original filenames will be preserved. The preview uses the selected date without timezone conversion."
+                    Text="Filenames are preserved unless Keep both numbers a conflicting destination. The preview uses the selected date without timezone conversion."
                     TextWrapping="Wrap" />
             </StackPanel>
         </StackPanel>

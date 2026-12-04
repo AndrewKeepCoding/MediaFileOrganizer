@@ -68,6 +68,7 @@ public sealed class MediaOrganizerTests : IDisposable
     [InlineData("file")]
     [InlineData("missing-source")]
     [InlineData("layout")]
+    [InlineData("policy")]
     [InlineData("trailing-space")]
     public async Task InvalidFolderSelectionsAreRejected(string scenario)
     {
@@ -79,6 +80,7 @@ public sealed class MediaOrganizerTests : IDisposable
             "file" => Options with { DestinationFolder = WritePhoto(Path.Combine(root, "file.tif")) },
             "missing-source" => Options with { SourceFolder = Path.Combine(root, "missing") },
             "layout" => Options with { Layout = (FolderLayout)999 },
+            "policy" => Options with { ConflictPolicy = (ConflictPolicy)999 },
             "trailing-space" => Options with { DestinationFolder = Destination + " " },
             _ => throw new ArgumentOutOfRangeException(nameof(scenario))
         };
