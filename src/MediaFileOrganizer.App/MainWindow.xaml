@@ -1,0 +1,48 @@
+<Window
+    x:Class="MediaFileOrganizer.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:presentation="using:MediaFileOrganizer.Presentation">
+    <ScrollViewer>
+        <StackPanel Margin="32" Spacing="20" MaxWidth="800" HorizontalAlignment="Stretch">
+            <TextBlock Text="Media File Organizer" Style="{StaticResource TitleTextBlockStyle}" />
+            <InfoBar
+                IsOpen="True"
+                IsClosable="False"
+                Severity="Informational"
+                Title="Folder layout preview"
+                Message="Try a sample capture date and time. This version does not scan, copy, or move media files." />
+            <TextBlock Text="Choose how your photos and videos will be grouped." TextWrapping="Wrap" />
+            <DatePicker
+                Header="Sample capture date"
+                SelectedDate="{x:Bind ViewModel.CaptureDate, Mode=TwoWay}" />
+            <TimePicker
+                Header="Sample capture time (hours and minutes)"
+                ClockIdentifier="24HourClock"
+                SelectedTime="{x:Bind ViewModel.CaptureTime, Mode=TwoWay}" />
+            <ComboBox
+                Header="Folder layout"
+                ItemsSource="{x:Bind presentation:FolderPreviewViewModel.Layouts}"
+                SelectedItem="{x:Bind ViewModel.SelectedLayout, Mode=TwoWay}"
+                DisplayMemberPath="Label"
+                MinWidth="280" />
+            <InfoBar
+                IsOpen="{x:Bind ViewModel.HasValidationError, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ValidationMessage, Mode=OneWay}"
+                IsClosable="False"
+                Severity="Warning" />
+            <StackPanel Spacing="8">
+                <TextBlock Text="Folder beneath your destination" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock
+                    Text="{x:Bind ViewModel.RelativeFolder, Mode=OneWay}"
+                    FontFamily="Consolas"
+                    FontSize="22"
+                    IsTextSelectionEnabled="True"
+                    TextWrapping="Wrap" />
+                <TextBlock
+                    Text="Original filenames will be preserved. The preview uses the selected date without timezone conversion."
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Window>

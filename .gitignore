@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+.vs/
+.idea/
+*.user
+*.suo
+TestResults/
+**/TestResults/
+*.trx
+*.coverage
+*.coveragexml
+logs/
+*.log
+artifacts/
+local-media/

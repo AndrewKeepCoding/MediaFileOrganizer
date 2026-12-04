@@ -1,0 +1,30 @@
+# Contributing
+
+## Development
+
+Follow the setup and build commands in the README. Use the checked-in
+`.editorconfig`. Keep folder/date rules in Core and UI-independent view models in
+Presentation. Use CommunityToolkit.Mvvm for observable state and commands, Serilog
+for application logging, and xUnit for tests.
+
+Before submitting a pull request, build the solution and run its tests in Release
+configuration. Add regression tests for changes to date selection, folder layouts,
+validation, and file-operation behavior. GitHub Actions runs the same build and tests
+on Windows.
+
+## Test data and safety
+
+- Do not commit personal photos, videos, absolute user paths, GPS coordinates, or logs.
+- Keep local experiments in the ignored `local-media` directory.
+- Prefer deterministic, synthetic test inputs. Future binary metadata fixtures must
+  have a reproducible generator, documented tool dependencies, and expected metadata.
+- Filesystem integration tests must use isolated temporary directories and clean up
+  only files and directories they created.
+- Never weaken overwrite protection or remove source files before a successful copy
+  has been verified.
+
+## Scope
+
+Keep pull requests focused. Describe observable behavior changes and how they were
+tested. Report failures explicitly in the UI and structured logs without exposing
+private metadata. Do not silently replace missing capture metadata with file dates.
