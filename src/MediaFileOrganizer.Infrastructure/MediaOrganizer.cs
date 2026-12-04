@@ -116,43 +116,56 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
             }
         }, cancellationToken);
 
-    public Task<CopyReport> CopyAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+    public Task<TransferReport> CopyAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        TransferAsync(plan, move: false, progress, cancellationToken);
+
+    public Task<TransferReport> MoveAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        TransferAsync(plan, move: true, progress, cancellationToken);
+
+    private Task<TransferReport> TransferAsync(OrganizationPlan plan, bool move, IProgress<OrganizationProgress>? progress, CancellationToken cancellationToken) =>
         Task.Run(async () =>
         {
-            List<CopyItemResult> results = [];
+            List<TransferItemResult> results = [];
             foreach (OrganizationPlanItem item in plan.Items)
             {
                 if (item.Status != PlanItemStatus.Ready)
                 {
-                    results.Add(new(item.SourcePath, item.DestinationPath, CopyItemStatus.Skipped, item.Message));
+                    results.Add(new(item.SourcePath, item.DestinationPath, TransferItemStatus.Skipped, item.Message));
                     continue;
                 }
 
                 if (cancellationToken.IsCancellationRequested)
                 {
-                    results.Add(new(item.SourcePath, item.DestinationPath, CopyItemStatus.Cancelled, "Not copied because the operation was cancelled."));
+                    results.Add(new(item.SourcePath, item.DestinationPath, TransferItemStatus.Cancelled, "Not transferred because the operation was cancelled. Source retained."));
                     continue;
                 }
 
-                CopyItemResult result = await CopyOneAsync(plan.Options, item, cancellationToken);
+                TransferItemResult result = await TransferOneAsync(plan.Options, item, move, progress, results.Count, plan.Items.Count, cancellationToken);
                 results.Add(result);
-                progress?.Report(new(results.Count, plan.Items.Count, "Copying and verifying files..."));
+                progress?.Report(new(results.Count, plan.Items.Count, move ? "Moving verified files..." : "Copying and verifying files...", TransferStage.ItemCompleted));
             }
 
-            CopyReport report = new(results.AsReadOnly());
-            logger.Information("Copy completed: {CopiedCount} copied, {FailedCount} failed, {CancelledCount} cancelled, {SkippedCount} skipped",
-                report.CopiedCount, report.FailedCount, report.CancelledCount, report.SkippedCount);
+            TransferReport report = new(results.AsReadOnly());
+            logger.Information("Transfer completed: {CopiedCount} copied, {MovedCount} moved, {SourceRetainedCount} copied with source retained, {FailedCount} failed, {CancelledCount} cancelled, {SkippedCount} skipped",
+                report.CopiedCount, report.MovedCount, report.SourceRetainedCount, report.FailedCount, report.CancelledCount, report.SkippedCount);
             return report;
         });
 
-    private async Task<CopyItemResult> CopyOneAsync(OrganizationOptions options, OrganizationPlanItem item, CancellationToken cancellationToken)
+    private async Task<TransferItemResult> TransferOneAsync(OrganizationOptions options, OrganizationPlanItem item, bool move,
+        IProgress<OrganizationProgress>? progress, int processed, int total, CancellationToken cancellationToken)
     {
         string? temporaryPath = null;
         bool ownsTemporaryFile = false;
-        CopyItemResult result;
+        bool destinationPublished = false;
+        TransferItemResult result;
         try
         {
             OrganizationOptions normalized = OrganizationPaths.Validate(options);
+            if (move && (OrganizationPaths.IsNetworkPath(normalized.SourceFolder) || OrganizationPaths.IsNetworkPath(normalized.DestinationFolder)))
+            {
+                throw new OrganizationException("Move currently requires local source and destination folders. Use copy for network shares.");
+            }
+
             string sourcePath = OrganizationPaths.Normalize(item.SourcePath);
             if (!OrganizationPaths.IsWithin(sourcePath, normalized.SourceFolder)
                 || OrganizationPaths.IsWithin(sourcePath, normalized.DestinationFolder)
@@ -176,7 +189,8 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
                 throw new OrganizationException("The destination now exists. It was not overwritten; generate a new preview.");
             }
 
-            using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using FileStream source = move ? WindowsMoveSource.Open(sourcePath)
+                : new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
             byte[] sourceHash = await SHA256.HashDataAsync(source, cancellationToken);
             if (!Convert.ToHexString(sourceHash).Equals(item.Sha256, StringComparison.Ordinal))
             {
@@ -206,19 +220,48 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
             OrganizationPaths.EnsureNoLinks(destinationPath);
             File.Move(temporaryPath, destinationPath, overwrite: false);
             ownsTemporaryFile = false;
-            result = new(item.SourcePath, destinationPath, CopyItemStatus.Copied, "Copied and SHA-256 verified. Source retained.");
+            destinationPublished = true;
+            if (move)
+            {
+                progress?.Report(new(processed, total, "Verifying the published destination before source removal...", TransferStage.DestinationPublished));
+                cancellationToken.ThrowIfCancellationRequested();
+                OrganizationPaths.EnsureNoLinks(destinationPath);
+                using FileStream published = new(destinationPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous);
+                byte[] publishedHash = await SHA256.HashDataAsync(published, cancellationToken);
+                if (!sourceHash.AsSpan().SequenceEqual(publishedHash))
+                {
+                    throw new OrganizationException("The published destination failed verification. Source removal was refused.");
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                WindowsMoveSource.DeleteOnClose(source.SafeFileHandle);
+                source.Dispose();
+                result = new(item.SourcePath, destinationPath, TransferItemStatus.Moved, "Destination SHA-256 verified. Original source file removed.");
+            }
+            else
+            {
+                result = new(item.SourcePath, destinationPath, TransferItemStatus.Copied, "Copied and SHA-256 verified. Source retained.");
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Cancelled, "Copy cancelled. Source retained.");
+            result = new(item.SourcePath, item.DestinationPath,
+                destinationPublished ? TransferItemStatus.CopiedSourceRetained : TransferItemStatus.Cancelled,
+                destinationPublished ? "Move cancelled after creating the destination. Source retained; inspect both files before retrying."
+                    : "Transfer cancelled. Source retained.");
         }
         catch (OrganizationException exception)
         {
-            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Failed, exception.Message);
+            result = new(item.SourcePath, item.DestinationPath,
+                destinationPublished ? TransferItemStatus.CopiedSourceRetained : TransferItemStatus.Failed,
+                exception.Message + (destinationPublished ? " A destination was created, but the source was retained. Inspect both files before retrying." : string.Empty));
         }
         catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception))
         {
-            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Failed, "Copy failed. Check permissions, available disk space, and destination conflicts. Source retained.");
+            result = new(item.SourcePath, item.DestinationPath,
+                destinationPublished ? TransferItemStatus.CopiedSourceRetained : TransferItemStatus.Failed,
+                destinationPublished ? "A destination was created, but source removal could not complete. Source retained; inspect both files before retrying."
+                    : "Transfer failed. Check permissions, open files, available disk space, and destination conflicts. Source retained.");
         }
 
         if (ownsTemporaryFile)
@@ -229,18 +272,18 @@ public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger 
             }
             catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception))
             {
-                result = result with { Status = CopyItemStatus.Failed, Message = result.Message + " A temporary .mfo-*.tmp file could not be removed from the destination folder; remove it manually." };
+                result = result with { Status = TransferItemStatus.Failed, Message = result.Message + " A temporary .mfo-*.tmp file could not be removed from the destination folder; remove it manually." };
                 logger.Error("Temporary copy cleanup failed: {ExceptionType}", exception.GetType().Name);
             }
         }
 
-        if (result.Status == CopyItemStatus.Copied)
+        if (result.Status is TransferItemStatus.Copied or TransferItemStatus.Moved)
         {
-            logger.Information("Copy item completed: {Status}", result.Status);
+            logger.Information("Transfer item completed: {Status}", result.Status);
         }
         else
         {
-            logger.Warning("Copy item not completed: {Status}", result.Status);
+            logger.Warning("Transfer item not completed: {Status}", result.Status);
         }
 
         return result;

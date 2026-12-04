@@ -7,8 +7,8 @@
         <StackPanel Margin="32" Spacing="20" MaxWidth="800" HorizontalAlignment="Stretch">
             <TextBlock Text="Media File Organizer" Style="{StaticResource TitleTextBlockStyle}" />
             <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
-                     Title="Copy photos and videos into capture-date folders"
-                     Message="JPEG, TIFF, HEIC/HEIF, MP4, and MOV. Preview first, then copy ready files. Originals are retained; existing files are never overwritten. Review date-source warnings, especially video UTC fallbacks." />
+                     Title="Organize photos and videos into capture-date folders"
+                     Message="JPEG, TIFF, HEIC/HEIF, MP4, and MOV. Copy retains originals. Move requires confirmation and removes only verified sources. Existing files are never overwritten. Review date-source warnings, especially video UTC fallbacks." />
             <StackPanel Spacing="12">
                 <TextBox Header="Source folder" Text="{x:Bind Organizer.SourceFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
                 <Button Content="Browse source folder" Click="BrowseSource_Click" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
@@ -23,8 +23,12 @@
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="Preview folders" Command="{x:Bind Organizer.PreviewCommand}" />
                 <Button Content="Cancel preview" Command="{x:Bind Organizer.PreviewCancelCommand}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
                 <Button Content="Copy ready files" Command="{x:Bind Organizer.CopyCommand}" />
                 <Button Content="Cancel copying" Command="{x:Bind Organizer.CopyCancelCommand}" />
+                <Button Content="Move ready files..." Command="{x:Bind Organizer.MoveCommand}" />
+                <Button Content="Cancel moving" Command="{x:Bind Organizer.MoveCancelCommand}" />
             </StackPanel>
             <ProgressBar IsIndeterminate="True" Visibility="{x:Bind Organizer.IsBusy, Mode=OneWay}" />
             <TextBlock Text="{x:Bind Organizer.StatusMessage, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
@@ -41,8 +45,8 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <TextBlock Text="Copy results" Style="{StaticResource SubtitleTextBlockStyle}" />
-            <ListView ItemsSource="{x:Bind Organizer.CopyResults, Mode=OneWay}" Height="200" SelectionMode="None" AutomationProperties.Name="Copy results">
+            <TextBlock Text="Transfer results" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView ItemsSource="{x:Bind Organizer.Results, Mode=OneWay}" Height="200" SelectionMode="None" AutomationProperties.Name="Transfer results">
                 <ListView.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Spacing="4" Margin="4">

@@ -433,7 +433,7 @@ public sealed class ContainerMetadataTests : IDisposable
         string destination = Path.Combine(root, "destination");
 
         OrganizationPlan plan = await organizer.PreviewAsync(new(source, destination, FolderLayout.YearMonthDay));
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, plan.ReadyCount);
         Assert.Equal(1, report.CopiedCount);

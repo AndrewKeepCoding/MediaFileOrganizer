@@ -4,7 +4,7 @@ using MediaFileOrganizer.Core;
 
 namespace MediaFileOrganizer.Presentation;
 
-public partial class OrganizationViewModel(IMediaOrganizer organizer) : ObservableObject
+public partial class OrganizationViewModel(IMediaOrganizer organizer, Func<int, Task<bool>>? confirmMove = null) : ObservableObject
 {
     private int revision;
     private OrganizationPlan? plan;
@@ -23,17 +23,17 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer) : Observab
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
-    [NotifyCanExecuteChangedFor(nameof(PreviewCommand), nameof(CopyCommand))]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCommand), nameof(CopyCommand), nameof(MoveCommand))]
     private bool isBusy;
 
     [ObservableProperty]
     private IReadOnlyList<OrganizationPlanItem> previewItems = Array.Empty<OrganizationPlanItem>();
 
     [ObservableProperty]
-    private IReadOnlyList<CopyItemResult> copyResults = Array.Empty<CopyItemResult>();
+    private IReadOnlyList<TransferItemResult> results = Array.Empty<TransferItemResult>();
 
     [ObservableProperty]
-    private string statusMessage = "Choose source and destination folders, then preview. Copying requires a separate explicit action.";
+    private string statusMessage = "Choose source and destination folders, then preview. Copy keeps originals. Moving requires explicit confirmation.";
 
     public bool IsIdle => !IsBusy;
 
@@ -46,15 +46,17 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer) : Observab
         revision++;
         plan = null;
         PreviewItems = Array.Empty<OrganizationPlanItem>();
-        CopyResults = Array.Empty<CopyItemResult>();
-        StatusMessage = "Settings changed. Generate a new preview before copying.";
+        Results = Array.Empty<TransferItemResult>();
+        StatusMessage = "Settings changed. Generate a new preview before copying or moving.";
         CopyCommand.NotifyCanExecuteChanged();
+        MoveCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanPreview() => IsIdle && !string.IsNullOrWhiteSpace(SourceFolder)
         && !string.IsNullOrWhiteSpace(DestinationFolder) && SelectedLayout is { } layout && Enum.IsDefined(layout.Layout);
 
     private bool CanCopy() => IsIdle && plan is { ReadyCount: > 0 };
+    private bool CanMove() => CanCopy() && confirmMove is not null;
 
     [RelayCommand(CanExecute = nameof(CanPreview), IncludeCancelCommand = true)]
     private async Task PreviewAsync(CancellationToken cancellationToken)
@@ -63,7 +65,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer) : Observab
         OrganizationOptions options = new(SourceFolder, DestinationFolder, SelectedLayout!.Layout);
         plan = null;
         PreviewItems = Array.Empty<OrganizationPlanItem>();
-        CopyResults = Array.Empty<CopyItemResult>();
+        Results = Array.Empty<TransferItemResult>();
         IsBusy = true;
         StatusMessage = "Scanning and hashing files. No destination files will be created during preview.";
         try
@@ -75,7 +77,7 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer) : Observab
             PreviewItems = result.Items;
             StatusMessage = $"Preview: {result.ReadyCount} ready, {result.Items.Count(item => item.Status == PlanItemStatus.Conflict)} conflicts, "
                 + $"{result.Items.Count(item => item.Status == PlanItemStatus.Error)} errors, {result.Items.Count(item => item.Status == PlanItemStatus.Skipped)} skipped. "
-                + "Review the list before selecting Copy ready files. Conflicts and excluded files will not be copied.";
+                + "Review the list before selecting Copy ready files or Move ready files. Conflicts and excluded files will not be transferred.";
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -92,20 +94,43 @@ public partial class OrganizationViewModel(IMediaOrganizer organizer) : Observab
     }
 
     [RelayCommand(CanExecute = nameof(CanCopy), IncludeCancelCommand = true)]
-    private async Task CopyAsync(CancellationToken cancellationToken)
+    private Task CopyAsync(CancellationToken cancellationToken) => TransferAsync(move: false, cancellationToken);
+
+    [RelayCommand(CanExecute = nameof(CanMove), IncludeCancelCommand = true)]
+    private Task MoveAsync(CancellationToken cancellationToken) => TransferAsync(move: true, cancellationToken);
+
+    private async Task TransferAsync(bool move, CancellationToken cancellationToken)
     {
         OrganizationPlan approvedPlan = plan!;
         int operationRevision = ++revision;
-        plan = null;
         IsBusy = true;
-        StatusMessage = "Copying ready files. Originals will be retained.";
         try
         {
-            CopyReport report = await organizer.CopyAsync(approvedPlan, CreateProgress(operationRevision), cancellationToken);
+            if (move)
+            {
+                StatusMessage = "Waiting for move confirmation. No files have been changed.";
+                bool confirmed = confirmMove is not null && await confirmMove(approvedPlan.ReadyCount);
+                if (operationRevision != revision) return;
+                if (!confirmed || cancellationToken.IsCancellationRequested)
+                {
+                    StatusMessage = "Move cancelled before execution. No files were changed.";
+                    return;
+                }
+            }
+
+            plan = null;
+            StatusMessage = move ? "Moving ready files. Sources are removed only after destination verification."
+                : "Copying ready files. Originals will be retained.";
+            TransferReport report = move
+                ? await organizer.MoveAsync(approvedPlan, CreateProgress(operationRevision), cancellationToken)
+                : await organizer.CopyAsync(approvedPlan, CreateProgress(operationRevision), cancellationToken);
             if (operationRevision != revision) return;
-            CopyResults = report.Items;
-            StatusMessage = $"Results: {report.CopiedCount} copied, {report.FailedCount} failed, {report.CancelledCount} cancelled, {report.SkippedCount} skipped. "
-                + "Originals retained. Generate a new preview before another copy operation.";
+            Results = report.Items;
+            StatusMessage = move
+                ? $"Results: {report.MovedCount} moved, {report.SourceRetainedCount} copied with source retained, {report.FailedCount} failed, {report.CancelledCount} cancelled, {report.SkippedCount} skipped. "
+                    + "Moved originals were removed. Review retained-source results before retrying; generate a new preview."
+                : $"Results: {report.CopiedCount} copied, {report.FailedCount} failed, {report.CancelledCount} cancelled, {report.SkippedCount} skipped. "
+                    + "Originals retained. Generate a new preview before another operation.";
         }
         catch (OrganizationException exception)
         {

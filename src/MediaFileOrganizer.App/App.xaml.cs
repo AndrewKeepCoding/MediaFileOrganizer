@@ -33,7 +33,7 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        Log.Information("Application starting; metadata inspection, folder preview, and verified copying");
+        Log.Information("Application starting; metadata inspection, folder preview, and verified copy/move operations");
         window = new MainWindow();
         window.Closed += OnWindowClosed;
         window.Activate();

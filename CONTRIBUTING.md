@@ -32,6 +32,10 @@ on Windows.
   through a junction or clean up a caller's source/destination folders.
 - Never weaken overwrite protection or remove source files before a successful copy
   has been verified.
+- Move tests use real Windows file handles and NTFS alternate streams only in their
+  private temporary folders. Cover cancellation before/after destination publication,
+  changed destinations, source-deletion failures, and user confirmation. Source
+  deletion must remain tied to the same exclusively held handle that was verified.
 
 ## Scope
 

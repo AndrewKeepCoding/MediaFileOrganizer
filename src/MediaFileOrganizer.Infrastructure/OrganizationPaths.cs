@@ -37,6 +37,9 @@ internal static class OrganizationPaths
         path.Equals(root, StringComparison.OrdinalIgnoreCase)
         || path.StartsWith(Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
+    public static bool IsNetworkPath(string path) => path.StartsWith(@"\\", StringComparison.Ordinal)
+        || new DriveInfo(Path.GetPathRoot(path)!).DriveType == DriveType.Network;
+
     public static string Normalize(string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)

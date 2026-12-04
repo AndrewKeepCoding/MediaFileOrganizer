@@ -114,7 +114,7 @@ public sealed class MediaOrganizerTests : IDisposable
         WritePhoto(Path.Combine(Source, "b", "PHOTO.TIF"));
 
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(2, plan.Items.Count);
         Assert.All(plan.Items, item => Assert.Equal(PlanItemStatus.Conflict, item.Status));
@@ -134,7 +134,7 @@ public sealed class MediaOrganizerTests : IDisposable
         else Write(target, [10, 20, 30]);
 
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(PlanItemStatus.Conflict, Assert.Single(plan.Items).Status);
         Assert.Equal(1, report.SkippedCount);
@@ -150,15 +150,15 @@ public sealed class MediaOrganizerTests : IDisposable
         byte[] bytes = File.ReadAllBytes(source);
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
-        CopyItemResult result = Assert.Single(report.Items);
-        Assert.Equal(CopyItemStatus.Copied, result.Status);
+        TransferItemResult result = Assert.Single(report.Items);
+        Assert.Equal(TransferItemStatus.Copied, result.Status);
         Assert.Equal(1, report.CopiedCount);
         Assert.Equal(bytes, File.ReadAllBytes(result.DestinationPath!));
         Assert.Equal(bytes, File.ReadAllBytes(source));
         Assert.Empty(Directory.GetFiles(Destination, ".mfo-*.tmp", SearchOption.AllDirectories));
-        CopyReport repeated = await organizer.CopyAsync(plan);
+        TransferReport repeated = await organizer.CopyAsync(plan);
         Assert.Equal(1, repeated.FailedCount);
         Assert.Equal(0, repeated.CopiedCount);
         Assert.Equal(bytes, File.ReadAllBytes(result.DestinationPath!));
@@ -175,7 +175,7 @@ public sealed class MediaOrganizerTests : IDisposable
         File.WriteAllBytes(source, changed);
         File.SetLastWriteTimeUtc(source, modified);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, report.FailedCount);
         Assert.Contains("source changed", Assert.Single(report.Items).Message);
@@ -191,7 +191,7 @@ public sealed class MediaOrganizerTests : IDisposable
         string destination = Assert.Single(plan.Items).DestinationPath!;
         Write(destination, [42]);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, report.FailedCount);
         Assert.Equal(new byte[] { 42 }, File.ReadAllBytes(destination));
@@ -205,12 +205,12 @@ public sealed class MediaOrganizerTests : IDisposable
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
         File.Delete(removed);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, report.FailedCount);
         Assert.Equal(1, report.CopiedCount);
-        Assert.Equal(CopyItemStatus.Failed, report.Items.Single(item => item.SourcePath == removed).Status);
-        Assert.Equal(CopyItemStatus.Copied, report.Items.Single(item => item.SourcePath == retained).Status);
+        Assert.Equal(TransferItemStatus.Failed, report.Items.Single(item => item.SourcePath == removed).Status);
+        Assert.Equal(TransferItemStatus.Copied, report.Items.Single(item => item.SourcePath == retained).Status);
         Assert.True(File.Exists(retained));
     }
 
@@ -221,7 +221,7 @@ public sealed class MediaOrganizerTests : IDisposable
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
         Write(Path.Combine(Destination, "2024"), [7]);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, report.FailedCount);
         Assert.Equal(new byte[] { 7 }, File.ReadAllBytes(Path.Combine(Destination, "2024")));
@@ -251,7 +251,7 @@ public sealed class MediaOrganizerTests : IDisposable
         OrganizationPlan plan = await organizer.PreviewAsync(Options);
         using CancellationTokenSource cancellation = new();
 
-        CopyReport report = await organizer.CopyAsync(plan, new InlineProgress(_ => cancellation.Cancel()), cancellation.Token);
+        TransferReport report = await organizer.CopyAsync(plan, new InlineProgress(_ => cancellation.Cancel()), cancellation.Token);
 
         Assert.Equal(1, report.CopiedCount);
         Assert.Equal(2, report.CancelledCount);
@@ -270,7 +270,7 @@ public sealed class MediaOrganizerTests : IDisposable
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        CopyReport report = await organizer.CopyAsync(plan, cancellationToken: cancellation.Token);
+        TransferReport report = await organizer.CopyAsync(plan, cancellationToken: cancellation.Token);
 
         Assert.Equal(1, report.CancelledCount);
         Assert.False(Directory.Exists(Destination));
@@ -294,7 +294,7 @@ public sealed class MediaOrganizerTests : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(field))
         };
 
-        CopyReport report = await organizer.CopyAsync(plan with { Items = new[] { item } });
+        TransferReport report = await organizer.CopyAsync(plan with { Items = new[] { item } });
 
         Assert.Equal(1, report.FailedCount);
         Assert.False(File.Exists(Path.Combine(root, "escaped.tif")));
@@ -327,7 +327,7 @@ public sealed class MediaOrganizerTests : IDisposable
         Directory.CreateDirectory(external);
         CreateJunction(Destination, external);
 
-        CopyReport report = await organizer.CopyAsync(plan);
+        TransferReport report = await organizer.CopyAsync(plan);
 
         Assert.Equal(1, report.FailedCount);
         Assert.Empty(Directory.GetFileSystemEntries(external));

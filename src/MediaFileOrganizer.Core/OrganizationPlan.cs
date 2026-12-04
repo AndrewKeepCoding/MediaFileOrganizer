@@ -23,22 +23,33 @@ public sealed record OrganizationPlan(OrganizationOptions Options, IReadOnlyList
     public int ReadyCount => Items.Count(item => item.Status == PlanItemStatus.Ready);
 }
 
-public sealed record OrganizationProgress(int Processed, int? Total, string Message);
+public enum TransferStage
+{
+    Progress,
+    DestinationPublished,
+    ItemCompleted
+}
 
-public enum CopyItemStatus
+public sealed record OrganizationProgress(int Processed, int? Total, string Message, TransferStage Stage = TransferStage.Progress);
+
+public enum TransferItemStatus
 {
     Copied,
+    Moved,
+    CopiedSourceRetained,
     Skipped,
     Failed,
     Cancelled
 }
 
-public sealed record CopyItemResult(string SourcePath, string? DestinationPath, CopyItemStatus Status, string Message);
+public sealed record TransferItemResult(string SourcePath, string? DestinationPath, TransferItemStatus Status, string Message);
 
-public sealed record CopyReport(IReadOnlyList<CopyItemResult> Items)
+public sealed record TransferReport(IReadOnlyList<TransferItemResult> Items)
 {
-    public int CopiedCount => Items.Count(item => item.Status == CopyItemStatus.Copied);
-    public int FailedCount => Items.Count(item => item.Status == CopyItemStatus.Failed);
-    public int CancelledCount => Items.Count(item => item.Status == CopyItemStatus.Cancelled);
-    public int SkippedCount => Items.Count(item => item.Status == CopyItemStatus.Skipped);
+    public int CopiedCount => Items.Count(item => item.Status == TransferItemStatus.Copied);
+    public int MovedCount => Items.Count(item => item.Status == TransferItemStatus.Moved);
+    public int SourceRetainedCount => Items.Count(item => item.Status == TransferItemStatus.CopiedSourceRetained);
+    public int FailedCount => Items.Count(item => item.Status == TransferItemStatus.Failed);
+    public int CancelledCount => Items.Count(item => item.Status == TransferItemStatus.Cancelled);
+    public int SkippedCount => Items.Count(item => item.Status == TransferItemStatus.Skipped);
 }

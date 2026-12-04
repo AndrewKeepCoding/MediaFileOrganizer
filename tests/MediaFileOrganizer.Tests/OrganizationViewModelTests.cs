@@ -39,7 +39,7 @@ public class OrganizationViewModelTests
         await viewModel.CopyCommand.ExecuteAsync(null);
         Assert.Equal(1, service.CopyCalls);
         Assert.Same(Plan, service.CopiedPlan);
-        Assert.Equal(CopyItemStatus.Copied, Assert.Single(viewModel.CopyResults).Status);
+        Assert.Equal(TransferItemStatus.Copied, Assert.Single(viewModel.Results).Status);
         Assert.Contains("1 copied", viewModel.StatusMessage);
         Assert.False(viewModel.CopyCommand.CanExecute(null));
         Assert.True(viewModel.PreviewCommand.CanExecute(null));
@@ -136,7 +136,7 @@ public class OrganizationViewModelTests
     [Fact]
     public async Task CopyCancellationIsForwardedAndPartialOutcomesAreDisplayed()
     {
-        TaskCompletionSource<CopyReport> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource<TransferReport> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
         StubOrganizer service = new() { PendingCopy = pending.Task };
         OrganizationViewModel viewModel = Create(service);
         await viewModel.PreviewCommand.ExecuteAsync(null);
@@ -148,12 +148,12 @@ public class OrganizationViewModelTests
         Assert.True(service.Token.IsCancellationRequested);
         pending.SetResult(new(new[]
         {
-            new CopyItemResult("a", "b", CopyItemStatus.Copied, "Copied"),
-            new CopyItemResult("c", "d", CopyItemStatus.Cancelled, "Cancelled")
+            new TransferItemResult("a", "b", TransferItemStatus.Copied, "Copied"),
+            new TransferItemResult("c", "d", TransferItemStatus.Cancelled, "Cancelled")
         }));
         await copy;
 
-        Assert.Equal(2, viewModel.CopyResults.Count);
+        Assert.Equal(2, viewModel.Results.Count);
         Assert.Contains("1 copied", viewModel.StatusMessage);
         Assert.Contains("1 cancelled", viewModel.StatusMessage);
         Assert.False(viewModel.CopyCommand.CanExecute(null));
@@ -170,7 +170,7 @@ public class OrganizationViewModelTests
     {
         public OrganizationPlan Response { get; init; } = Plan;
         public Task<OrganizationPlan>? PendingPreview { get; init; }
-        public Task<CopyReport>? PendingCopy { get; init; }
+        public Task<TransferReport>? PendingCopy { get; init; }
         public OrganizationException? Failure { get; init; }
         public OrganizationOptions? LastOptions { get; private set; }
         public OrganizationPlan? CopiedPlan { get; private set; }
@@ -185,15 +185,17 @@ public class OrganizationViewModelTests
             return PendingPreview ?? Task.FromResult(Response);
         }
 
-        public Task<CopyReport> CopyAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default)
+        public Task<TransferReport> CopyAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default)
         {
             CopyCalls++;
             CopiedPlan = plan;
             Token = cancellationToken;
-            return PendingCopy ?? Task.FromResult(new CopyReport(new[]
+            return PendingCopy ?? Task.FromResult(new TransferReport(new[]
             {
-                new CopyItemResult(plan.Items[0].SourcePath, plan.Items[0].DestinationPath, CopyItemStatus.Copied, "Copied")
+                new TransferItemResult(plan.Items[0].SourcePath, plan.Items[0].DestinationPath, TransferItemStatus.Copied, "Copied")
             }));
         }
+
+        public Task<TransferReport> MoveAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("These copy tests must not invoke move.");
     }
 }

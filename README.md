@@ -4,7 +4,7 @@ A local-first WinUI 3 app for organizing photos and videos into capture-date fol
 
 ## Current status
 
-The app supports **JPEG, TIFF, HEIC/HEIF, MP4, and MOV organization by verified copying**, plus
+The app supports **JPEG, TIFF, HEIC/HEIF, MP4, and MOV organization by verified copy or explicit move**, plus
 single-file metadata inspection and sample folder previews.
 
 ### Organize a folder
@@ -13,11 +13,15 @@ single-file metadata inspection and sample folder previews.
 2. Choose a folder layout and select **Preview folders**. Scanning is recursive.
 3. Review each source, proposed destination, and status. The preview writes nothing.
 4. Select **Copy ready files** to copy only ready items. Review the per-file results.
+   Copy is the non-destructive default action. Alternatively, select **Move ready
+   files...** and explicitly confirm **Move and remove originals**. The dialog
+   defaults to **Keep originals**; dismissing it leaves the preview reusable.
 
 Changing either path or the layout invalidates the preview. A completed or cancelled
-copy operation requires a new preview before another run. Settings are disabled
-while scanning/copying. Cancellation preserves completed copies and original files;
-remaining ready items are reported as cancelled. EXIF parsing finishes its current
+transfer requires a new preview before another run. Settings are disabled
+while scanning, confirming, or transferring. Cancellation keeps completed transfers;
+it does not undo completed moves. Remaining ready items are reported as cancelled.
+EXIF parsing finishes its current
 call before observing cancellation; container parsing checks between boxes and
 payload reads, while hashing/copying observes cancellation during I/O.
 
@@ -31,7 +35,8 @@ Changing the path clears previous results and prevents stale results being displ
 
 The sample date/time controls remain available below the inspection section. Their
 time picker edits hours and minutes; inspected EXIF dates retain whole seconds.
-This version does not move/delete originals or edit embedded media metadata.
+Copy never deletes originals. Confirmed moves remove verified sources permanently;
+neither operation edits embedded media metadata.
 Other extensions (including AVI, MKV, and AVIF) are explicitly skipped. Files with
 malformed or unsupported metadata structures are reported as errors, not assigned
 a guessed date.
@@ -47,7 +52,7 @@ a guessed date.
 Formatting uses the Gregorian calendar and recorded wall-clock time, without
 timezone conversion, regardless of the user's display culture.
 
-## Copy safety and limitations
+## Transfer safety and limitations
 
 - Original filenames are preserved. Existing destination files/directories are
   conflicts and are never overwritten. If multiple sources map to the same
@@ -66,7 +71,8 @@ timezone conversion, regardless of the user's display culture.
 - Expected failures and cancellation clean up the operation's temporary file. If
   cleanup fails, the result explicitly requests manual removal. A process crash or
   power loss can leave temporary files or empty date folders; startup recovery and
-  undo are not implemented. Originals are never deleted.
+  undo are not implemented. Copy retains originals; move has the additional
+  safeguards and permanent-deletion semantics below.
 - File contents (including embedded EXIF) are preserved; filesystem creation times,
   access-control entries, alternate streams, and other filesystem metadata are not
   cloned. The app is not a backup tool or a defense against concurrent hostile
@@ -76,6 +82,42 @@ timezone conversion, regardless of the user's display culture.
   current session; export and resumable operations are not implemented. Previewing
   hashes full supported files and stores one row per entry, so large libraries take
   time and memory.
+
+### Move safeguards and partial outcomes
+
+**Keep a separate backup before using move. Source deletion bypasses the Recycle Bin.**
+
+- Preview alone and dismissing the confirmation never move files. Move is a
+  separate action from copy; neither action is remembered as a future default.
+- Move uses the same fingerprint, conflict checks, temporary copy, flush, and
+  SHA-256 verification as copy. It then opens the published destination without
+  write/delete sharing and verifies its bytes again before source removal.
+- A source is opened with an exclusive Windows handle and deletion rights. The
+  handle remains held throughout copying and verification. `SetFileInformationByHandle`
+  marks **that same source handle** for deletion, and it is closed while the verified
+  destination is still held. The app does not release the source then delete a path
+  that might refer to a replacement file. Other apps holding the source can cause
+  a move failure; close them and preview again.
+- Sources with additional named streams (including `Zone.Identifier`), read-only
+  attributes, encryption, or reparse points are refused rather than silently losing
+  data or weakening protections. Source filesystems must support Windows handle
+  attribute/stream queries and deletion disposition; unsupported filesystems fail
+  explicitly. Move is currently limited to local paths (UNC and mapped network
+  drives are rejected). NTFS is covered by integration tests.
+- A verified destination may remain alongside its source if cancellation or a
+  failure occurs after publication but before deletion. This is reported separately
+  as **CopiedSourceRetained**, not **Moved**. Inspect both paths before retrying;
+  the next preview will normally report the destination as a conflict. If another
+  process changed or removed the destination, the source is still retained and
+  the result asks you to inspect both paths.
+- Cancellation is checked immediately before deletion. Once that per-file commit
+  point is passed, the file is reported as moved, even if cancellation arrives
+  immediately afterward. Remaining files are cancelled; completed moves are not
+  reversed. Empty source directories are left intact.
+- This is copy-verify-delete, including on the same volume, not a transactional
+  directory rename. Filesystem timestamps, permissions, and other filesystem
+  metadata are not cloned. Power-loss recovery, durable operation journals, and
+  undo are not implemented. Do not rearrange the trees during an operation.
 
 ## Capture-date policy
 
@@ -172,7 +214,8 @@ is not bundled. MSIX packaging and additional architectures are not implemented 
   layouts, leap days, year boundaries, culture independence, timezone preservation,
   validation, binding notifications, real parser calls, file access failures,
   cancellation, stale results, conflict handling, changed-source rejection,
-  junction exclusion, copy verification, and logging privacy. No personal media or
+  junction exclusion, copy/move verification, confirmation gating, partial moves,
+  exclusive Windows source handles, named-stream protection, and logging privacy. No personal media or
   external packages/tools beyond the documented Windows/.NET setup are needed.
   Junction tests use Windows' built-in `mklink /J` within isolated test directories.
 
@@ -200,8 +243,7 @@ exception logger.
 
 ## Planned next increments
 
-1. Explicit move mode with verified-copy/deletion safeguards, additional conflict
-   policies, result export, and recovery from interrupted operations.
+1. Additional conflict policies, result export, and recovery from interrupted operations.
 2. More metadata formats and real-device compatibility testing.
 3. Duplicate detection, undo, and release packaging.
 
