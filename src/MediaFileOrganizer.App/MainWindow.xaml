@@ -6,6 +6,54 @@
     <ScrollViewer>
         <StackPanel Margin="32" Spacing="20" MaxWidth="800" HorizontalAlignment="Stretch">
             <TextBlock Text="Media File Organizer" Style="{StaticResource TitleTextBlockStyle}" />
+            <InfoBar IsOpen="True" IsClosable="False" Severity="Informational"
+                     Title="Copy photos into capture-date folders"
+                     Message="JPEG/TIFF only for now. Preview first, then copy ready files. Originals are retained; existing files are never overwritten. HEIC and videos are skipped." />
+            <StackPanel Spacing="12">
+                <TextBox Header="Source folder" Text="{x:Bind Organizer.SourceFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
+                <Button Content="Browse source folder" Click="BrowseSource_Click" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
+                <TextBox Header="Destination folder" Text="{x:Bind Organizer.DestinationFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
+                <Button Content="Browse destination folder" Click="BrowseDestination_Click" IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}" />
+                <ComboBox Header="Organization folder layout"
+                          IsEnabled="{x:Bind Organizer.IsIdle, Mode=OneWay}"
+                          ItemsSource="{x:Bind presentation:FolderPreviewViewModel.Layouts}"
+                          SelectedItem="{x:Bind Organizer.SelectedLayout, Mode=TwoWay}"
+                          DisplayMemberPath="Label" MinWidth="280" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button Content="Preview folders" Command="{x:Bind Organizer.PreviewCommand}" />
+                <Button Content="Cancel preview" Command="{x:Bind Organizer.PreviewCancelCommand}" />
+                <Button Content="Copy ready files" Command="{x:Bind Organizer.CopyCommand}" />
+                <Button Content="Cancel copying" Command="{x:Bind Organizer.CopyCancelCommand}" />
+            </StackPanel>
+            <ProgressBar IsIndeterminate="True" Visibility="{x:Bind Organizer.IsBusy, Mode=OneWay}" />
+            <TextBlock Text="{x:Bind Organizer.StatusMessage, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+            <TextBlock Text="Dry-run preview" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView ItemsSource="{x:Bind Organizer.PreviewItems, Mode=OneWay}" Height="240" SelectionMode="None" AutomationProperties.Name="Dry-run preview">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="4" Margin="4">
+                            <TextBlock Text="{Binding SourcePath}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{Binding DestinationPath}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+            <TextBlock Text="Copy results" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <ListView ItemsSource="{x:Bind Organizer.CopyResults, Mode=OneWay}" Height="200" SelectionMode="None" AutomationProperties.Name="Copy results">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Spacing="4" Margin="4">
+                            <TextBlock Text="{Binding SourcePath}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{Binding DestinationPath}" TextWrapping="Wrap" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{Binding Status}" FontWeight="SemiBold" />
+                            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
             <TextBlock Text="Inspect a photo" Style="{StaticResource SubtitleTextBlockStyle}" />
             <TextBox
                 Header="Full path to a JPEG or TIFF file"
@@ -30,7 +78,7 @@
                 IsClosable="False"
                 Severity="Informational"
                 Title="Folder layout preview"
-                Message="Try a sample capture date and time below, or inspect a photo above. This version does not scan folders, copy, or move media files." />
+                Message="These sample controls only demonstrate folder layouts. Use the organization section above to preview and copy your photos." />
             <TextBlock Text="Choose how your photos and videos will be grouped." TextWrapping="Wrap" />
             <DatePicker
                 Header="Sample capture date"

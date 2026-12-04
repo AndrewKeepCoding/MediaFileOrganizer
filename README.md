@@ -4,8 +4,25 @@ A local-first WinUI 3 app for organizing photos and videos into capture-date fol
 
 ## Current status
 
-The app supports **read-only JPEG/TIFF metadata inspection and folder-layout
-previews**. Paste the full path to a `.jpg`, `.jpeg`, `.tif`, or `.tiff` file and
+The app supports **JPEG/TIFF folder organization by verified copying**, plus
+single-file metadata inspection and sample folder previews.
+
+### Organize a folder
+
+1. Select a source folder and a destination using **Browse**, or enter full paths.
+2. Choose a folder layout and select **Preview folders**. Scanning is recursive.
+3. Review each source, proposed destination, and status. The preview writes nothing.
+4. Select **Copy ready files** to copy only ready items. Review the per-file results.
+
+Changing either path or the layout invalidates the preview. A completed or cancelled
+copy operation requires a new preview before another run. Settings are disabled
+while scanning/copying. Cancellation preserves completed copies and original files;
+remaining ready items are reported as cancelled. Metadata parsing finishes its
+current file before observing cancellation, while hashing/copying observes it during I/O.
+
+### Inspect one file
+
+Paste the full path to a `.jpg`, `.jpeg`, `.tif`, or `.tiff` file and
 select **Inspect metadata** to see its recorded capture date, timezone status, and
 relative destination folder. Extensions are case-insensitive. Inspection runs off
 the UI thread; cancellation discards the result after the current parser call finishes.
@@ -13,8 +30,8 @@ Changing the path clears previous results and prevents stale results being displ
 
 The sample date/time controls remain available below the inspection section. Their
 time picker edits hours and minutes; inspected EXIF dates retain whole seconds.
-This version does not scan folders, copy, move, or modify media files. HEIC and video
-files currently return an explicit unsupported-format result.
+This version does not move/delete originals or edit embedded media metadata. HEIC,
+video, and other unsupported files are explicitly skipped in folder previews.
 
 | Layout | Example |
 | --- | --- |
@@ -26,6 +43,36 @@ files currently return an explicit unsupported-format result.
 
 Formatting uses the Gregorian calendar and recorded wall-clock time, without
 timezone conversion, regardless of the user's display culture.
+
+## Copy safety and limitations
+
+- Original filenames are preserved. Existing destination files/directories are
+  conflicts and are never overwritten. If multiple sources map to the same
+  case-insensitive destination, **all** are marked as conflicts rather than choosing
+  an arbitrary winner. Rename conflicts manually and preview again.
+- A destination inside the source is excluded from recursive scanning. A destination
+  equal to or containing the source is rejected. Links, junctions, and other reparse
+  points are not traversed; roots and file/destination ancestors are checked again
+  before copying. Cloud-placeholder/reparse-point files are not supported.
+- Each ready source is SHA-256 fingerprinted during preview. Before copying, its
+  contents are checked again under a read-only handle that excludes normal writers.
+  A changed source is rejected until a new preview is generated.
+- Copies use uniquely named `.mfo-*.tmp` files in the destination folder. Bytes are
+  flushed and SHA-256 verified before a no-overwrite rename publishes the final file.
+  A destination that appears after preview is reported as a failure, not overwritten.
+- Expected failures and cancellation clean up the operation's temporary file. If
+  cleanup fails, the result explicitly requests manual removal. A process crash or
+  power loss can leave temporary files or empty date folders; startup recovery and
+  undo are not implemented. Originals are never deleted.
+- File contents (including embedded EXIF) are preserved; filesystem creation times,
+  access-control entries, alternate streams, and other filesystem metadata are not
+  cloned. The app is not a backup tool or a defense against concurrent hostile
+  filesystem changes. Do not rearrange source/destination trees during an operation.
+- Every unsupported file and scan error is visible in the preview. Ready files can
+  still be copied when other items are excluded. Results are kept in memory for the
+  current session; export and resumable operations are not implemented. Previewing
+  hashes full supported files and stores one row per entry, so large libraries take
+  time and memory.
 
 ## Capture-date policy
 
@@ -71,16 +118,20 @@ is not bundled. MSIX packaging and additional architectures are not implemented 
 
 ## Projects
 
-- **Core**: deterministic folder-layout rules, with no UI or filesystem dependencies.
+- **Core**: folder-layout rules, metadata/organization contracts, and typed results,
+  with no UI or filesystem dependencies.
 - **Presentation**: CommunityToolkit.Mvvm view models, separated from WinUI so they
   can be unit tested without launching a desktop app.
-- **Infrastructure**: read-only file access, EXIF extraction, and structured read outcomes.
+- **Infrastructure**: EXIF extraction, recursive preview plans, conflict detection,
+  safe-copy execution, and structured outcomes.
 - **App**: WinUI 3 controls and Serilog logging.
 - **Tests**: xUnit tests using synthetic timestamps and generated EXIF containers. Tests cover all
   layouts, leap days, year boundaries, culture independence, timezone preservation,
   validation, binding notifications, real parser calls, file access failures,
-  cancellation, stale results, and logging privacy. No personal media or external
-  tools are needed.
+  cancellation, stale results, conflict handling, changed-source rejection,
+  junction exclusion, copy verification, and logging privacy. No personal media or
+  external packages/tools beyond the documented Windows/.NET setup are needed.
+  Junction tests use Windows' built-in `mklink /J` within isolated test directories.
 
 `SyntheticExifFixture` generates little- and big-endian TIFF structures and JPEG
 APP1 containers from explicit ASCII tag values. The default capture timestamp is
@@ -92,7 +143,7 @@ remain future work.
 
 ## Logging and privacy
 
-Serilog writes lifecycle events, metadata read statuses/date-source identifiers,
+Serilog writes lifecycle events, operation counts, per-file outcome statuses, metadata read statuses/date-source identifiers,
 and unhandled exception types under
 `%LOCALAPPDATA%\MediaFileOrganizer\logs`. Logs roll daily or at 5 MiB, retaining up
 to seven files. Media paths, capture-date values, GPS data, and exception messages
@@ -105,11 +156,9 @@ exception logger.
 
 1. HEIC and offset-preserving video extraction, with reproducible fixtures and
    explicit missing-date/timezone policies.
-2. Source/destination selection, recursive scanning with destination exclusion,
-   cancellation, and a dry-run organization plan.
-3. Safe copying by default, explicit move mode, collision handling without
-   overwrites, progress, and per-file results.
-4. Duplicate detection, undo, and release packaging.
+2. Explicit move mode with verified-copy/deletion safeguards, additional conflict
+   policies, result export, and recovery from interrupted operations.
+3. Duplicate detection, undo, and release packaging.
 
 EXIF is appropriate for photos; video timestamps usually come from container metadata.
 

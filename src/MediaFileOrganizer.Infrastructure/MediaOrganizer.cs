@@ -1,0 +1,248 @@
+using System.Security.Cryptography;
+using MediaFileOrganizer.Core;
+using Serilog;
+
+namespace MediaFileOrganizer.Infrastructure;
+
+public sealed class MediaOrganizer(IMediaMetadataReader metadataReader, ILogger logger) : IMediaOrganizer
+{
+    public Task<OrganizationPlan> PreviewAsync(OrganizationOptions options, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(async () =>
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                OrganizationOptions normalized = OrganizationPaths.Validate(options);
+                List<OrganizationPlanItem> items = [];
+                Stack<string> pending = new();
+                pending.Push(normalized.SourceFolder);
+                while (pending.TryPop(out string? folder))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string[] entries;
+                    try
+                    {
+                        OrganizationPaths.EnsureNoLinks(folder);
+                        entries = Directory.GetFileSystemEntries(folder);
+                        Array.Sort(entries, StringComparer.OrdinalIgnoreCase);
+                    }
+                    catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception) || exception is OrganizationException)
+                    {
+                        AddIssue(folder, PlanItemStatus.Error, "Folder could not be scanned; its contents are not included.");
+                        continue;
+                    }
+
+                    foreach (string path in entries)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (OrganizationPaths.IsWithin(path, normalized.DestinationFolder))
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            FileAttributes attributes = File.GetAttributes(path);
+                            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                            {
+                                AddIssue(path, PlanItemStatus.Skipped, "Link or reparse point skipped; linked folders are not traversed.");
+                                continue;
+                            }
+
+                            if ((attributes & FileAttributes.Directory) != 0)
+                            {
+                                pending.Push(path);
+                                continue;
+                            }
+
+                            // Hold a read-only handle across hashing and metadata extraction to prevent ordinary writers.
+                            using FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+                            MediaMetadataResult metadata = await metadataReader.ReadAsync(path, cancellationToken);
+                            if (metadata.Status != MetadataReadStatus.Success || metadata.Timestamp is null)
+                            {
+                                AddIssue(path, metadata.Status is MetadataReadStatus.InvalidMetadata or MetadataReadStatus.FileUnavailable
+                                    ? PlanItemStatus.Error : PlanItemStatus.Skipped, metadata.Message);
+                                continue;
+                            }
+
+                            string destination = Path.Combine(normalized.DestinationFolder,
+                                FolderLayoutFormatter.Format(metadata.Timestamp.RecordedDateTime, normalized.Layout), Path.GetFileName(path));
+                            OrganizationPaths.EnsureNoLinks(destination);
+                            bool exists = File.Exists(destination) || Directory.Exists(destination);
+                            string hash = Convert.ToHexString(await SHA256.HashDataAsync(source, cancellationToken));
+                            items.Add(new(path, destination, exists ? PlanItemStatus.Conflict : PlanItemStatus.Ready,
+                                exists ? "Destination already exists; it will not be overwritten." : metadata.Message, metadata.Timestamp, hash));
+                            progress?.Report(new(items.Count, null, "Reading metadata and verifying source content..."));
+                        }
+                        catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception) || exception is OrganizationException)
+                        {
+                            AddIssue(path, PlanItemStatus.Error, "File or destination could not be inspected safely.");
+                        }
+                    }
+                }
+
+                HashSet<string> duplicates = items.Where(item => item.DestinationPath is not null)
+                    .GroupBy(item => item.DestinationPath!, StringComparer.OrdinalIgnoreCase)
+                    .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                for (int index = 0; index < items.Count; index++)
+                {
+                    if (items[index].DestinationPath is { } path && duplicates.Contains(path))
+                    {
+                        items[index] = items[index] with { Status = PlanItemStatus.Conflict, Message = "Multiple source files map to this destination; all are excluded from copying." };
+                    }
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                OrganizationPlan plan = new(normalized, items.AsReadOnly());
+                logger.Information("Folder preview completed: {ItemCount} items, {ReadyCount} ready", items.Count, plan.ReadyCount);
+                return plan;
+
+                void AddIssue(string path, PlanItemStatus status, string message)
+                {
+                    items.Add(new(path, null, status, message));
+                    logger.Warning("Folder preview item excluded: {Status}", status);
+                    progress?.Report(new(items.Count, null, "Scanning folders..."));
+                }
+            }
+            catch (OrganizationException)
+            {
+                logger.Warning("Folder preview rejected: invalid or unsafe folder selection");
+                throw;
+            }
+            catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception))
+            {
+                logger.Warning("Folder preview failed: {ExceptionType}", exception.GetType().Name);
+                throw new OrganizationException("The selected folders could not be accessed. Check their paths and permissions.");
+            }
+        }, cancellationToken);
+
+    public Task<CopyReport> CopyAsync(OrganizationPlan plan, IProgress<OrganizationProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        Task.Run(async () =>
+        {
+            List<CopyItemResult> results = [];
+            foreach (OrganizationPlanItem item in plan.Items)
+            {
+                if (item.Status != PlanItemStatus.Ready)
+                {
+                    results.Add(new(item.SourcePath, item.DestinationPath, CopyItemStatus.Skipped, item.Message));
+                    continue;
+                }
+
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    results.Add(new(item.SourcePath, item.DestinationPath, CopyItemStatus.Cancelled, "Not copied because the operation was cancelled."));
+                    continue;
+                }
+
+                CopyItemResult result = await CopyOneAsync(plan.Options, item, cancellationToken);
+                results.Add(result);
+                progress?.Report(new(results.Count, plan.Items.Count, "Copying and verifying files..."));
+            }
+
+            CopyReport report = new(results.AsReadOnly());
+            logger.Information("Copy completed: {CopiedCount} copied, {FailedCount} failed, {CancelledCount} cancelled, {SkippedCount} skipped",
+                report.CopiedCount, report.FailedCount, report.CancelledCount, report.SkippedCount);
+            return report;
+        });
+
+    private async Task<CopyItemResult> CopyOneAsync(OrganizationOptions options, OrganizationPlanItem item, CancellationToken cancellationToken)
+    {
+        string? temporaryPath = null;
+        bool ownsTemporaryFile = false;
+        CopyItemResult result;
+        try
+        {
+            OrganizationOptions normalized = OrganizationPaths.Validate(options);
+            string sourcePath = OrganizationPaths.Normalize(item.SourcePath);
+            if (!OrganizationPaths.IsWithin(sourcePath, normalized.SourceFolder)
+                || OrganizationPaths.IsWithin(sourcePath, normalized.DestinationFolder)
+                || item.Timestamp is null || item.Sha256 is null || item.DestinationPath is null)
+            {
+                throw new OrganizationException("The preview is invalid. Generate a new preview before copying.");
+            }
+
+            string expectedDestination = Path.Combine(normalized.DestinationFolder,
+                FolderLayoutFormatter.Format(item.Timestamp.RecordedDateTime, normalized.Layout), Path.GetFileName(sourcePath));
+            string destinationPath = OrganizationPaths.Normalize(item.DestinationPath);
+            if (!destinationPath.Equals(expectedDestination, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new OrganizationException("The destination does not match the preview rules. Generate a new preview.");
+            }
+
+            OrganizationPaths.EnsureNoLinks(sourcePath);
+            OrganizationPaths.EnsureNoLinks(destinationPath);
+            if (File.Exists(destinationPath) || Directory.Exists(destinationPath))
+            {
+                throw new OrganizationException("The destination now exists. It was not overwritten; generate a new preview.");
+            }
+
+            using FileStream source = new(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan);
+            byte[] sourceHash = await SHA256.HashDataAsync(source, cancellationToken);
+            if (!Convert.ToHexString(sourceHash).Equals(item.Sha256, StringComparison.Ordinal))
+            {
+                throw new OrganizationException("The source changed since preview. It was not copied; generate a new preview.");
+            }
+
+            source.Position = 0;
+            string folder = Path.GetDirectoryName(destinationPath)!;
+            Directory.CreateDirectory(folder);
+            OrganizationPaths.EnsureNoLinks(folder);
+            temporaryPath = Path.Combine(folder, $".mfo-{Guid.NewGuid():N}.tmp");
+            using (FileStream target = new(temporaryPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                ownsTemporaryFile = true;
+                await source.CopyToAsync(target, cancellationToken);
+                await target.FlushAsync(cancellationToken);
+                target.Flush(flushToDisk: true);
+                target.Position = 0;
+                byte[] copiedHash = await SHA256.HashDataAsync(target, cancellationToken);
+                if (!sourceHash.AsSpan().SequenceEqual(copiedHash))
+                {
+                    throw new OrganizationException("Copy verification failed. The destination was not published and the source was retained.");
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            OrganizationPaths.EnsureNoLinks(destinationPath);
+            File.Move(temporaryPath, destinationPath, overwrite: false);
+            ownsTemporaryFile = false;
+            result = new(item.SourcePath, destinationPath, CopyItemStatus.Copied, "Copied and SHA-256 verified. Source retained.");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Cancelled, "Copy cancelled. Source retained.");
+        }
+        catch (OrganizationException exception)
+        {
+            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Failed, exception.Message);
+        }
+        catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception))
+        {
+            result = new(item.SourcePath, item.DestinationPath, CopyItemStatus.Failed, "Copy failed. Check permissions, available disk space, and destination conflicts. Source retained.");
+        }
+
+        if (ownsTemporaryFile)
+        {
+            try
+            {
+                File.Delete(temporaryPath!);
+            }
+            catch (Exception exception) when (OrganizationPaths.IsExpectedFileError(exception))
+            {
+                result = result with { Status = CopyItemStatus.Failed, Message = result.Message + " A temporary .mfo-*.tmp file could not be removed from the destination folder; remove it manually." };
+                logger.Error("Temporary copy cleanup failed: {ExceptionType}", exception.GetType().Name);
+            }
+        }
+
+        if (result.Status == CopyItemStatus.Copied)
+        {
+            logger.Information("Copy item completed: {Status}", result.Status);
+        }
+        else
+        {
+            logger.Warning("Copy item not completed: {Status}", result.Status);
+        }
+
+        return result;
+    }
+}

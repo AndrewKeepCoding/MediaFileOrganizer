@@ -23,6 +23,9 @@ on Windows.
   the selected date and its offset/source. These containers do not test image decoding.
 - Filesystem integration tests must use isolated temporary directories and clean up
   only files and directories they created.
+- Organization tests create Windows directory junctions with built-in `mklink /J`.
+  Remove the junction itself before deleting its test directory; never recurse
+  through a junction or clean up a caller's source/destination folders.
 - Never weaken overwrite protection or remove source files before a successful copy
   has been verified.
 
